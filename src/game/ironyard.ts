@@ -387,7 +387,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // ── input ──
   const look = (dx: number, dy: number, sens = settings.sensitivity) => { if (!playing || paused || !me.alive) return; const zoom = scopeLevel ? (weapons[me.weapon.spec.id].scope?.zoom[scopeLevel - 1] ?? 1) : 1; player.look(dx, dy, sens / zoom); vm.look(dx, dy); };
   const onMouseMove = (e: MouseEvent) => { if (document.pointerLockElement === renderer.domElement) look(e.movementX, e.movementY); };
-  const lockPointer = () => { if (!touchDevice && playing && !paused && root.querySelector(".iy-panel:not([hidden])") === null) void renderer.domElement.requestPointerLock?.()?.catch?.(() => undefined); };
+  const lockPointer = () => { if (!touchDevice && playing && !paused && root.querySelector(".iy-panel:not([hidden])") === null) { const el = renderer.domElement as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void }; const r = el.requestPointerLock?.({ unadjustedMovement: true }); if (r && "catch" in r) r.catch(() => { void (el.requestPointerLock() as Promise<void> | void)?.catch?.(() => undefined); }); } };
   const onMouseDown = (e: MouseEvent) => {
     if (document.pointerLockElement !== renderer.domElement) { if (playing && !paused && e.target === renderer.domElement) lockPointer(); return; }
     if (e.button === 0) { fireHeld = true; firedThisPress = false; }
@@ -493,14 +493,14 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   function renderSettings() {
     const p = $("iy-settings"), s = settings;
     p.innerHTML = `<div class="iy-menu-card"><h2>SETTINGS</h2><div class="iy-form">
-      <label>Mouse sensitivity <input type="range" id="st-sens" min="0.0005" max="0.006" step="0.0001" value="${s.sensitivity}"><output>${(s.sensitivity * 1000).toFixed(1)}</output></label>
+      <label>Mouse sensitivity (CS2 scale) <input type="range" id="st-sens" min="0.0001" max="0.004" step="0.00002" value="${s.sensitivity}"><output>${(s.sensitivity / 0.000384).toFixed(2)}</output></label>
       <label>Field of view <input type="range" id="st-fov" min="65" max="110" step="1" value="${s.fov}"><output>${s.fov}°</output></label>
       <label>Controller look speed <input type="range" id="st-pad" min="1" max="8" step=".1" value="${(s as FpsSettings & { padSpeed?: number }).padSpeed ?? 3.6}"><output>${((s as FpsSettings & { padSpeed?: number }).padSpeed ?? 3.6).toFixed(1)}</output></label>
       <label>Touch look speed <input type="range" id="st-touch" min=".3" max="3" step=".05" value="${s.touch.horizontalSensitivity}"><output>${s.touch.horizontalSensitivity.toFixed(2)}</output></label>
       <label>Graphics <select id="st-gfx"><option value="low"${s.graphics.quality === "low" ? " selected" : ""}>Low (fast)</option><option value="medium"${s.graphics.quality === "medium" ? " selected" : ""}>Medium</option><option value="high"${s.graphics.quality === "high" ? " selected" : ""}>High</option></select></label>
       <label>Crosshair color <input type="color" id="st-cross" value="${s.crosshair.color}"></label>
     </div><div class="iy-actions"><button class="iy-btn primary" id="st-done">DONE</button></div></div>`;
-    p.querySelectorAll("input[type=range]").forEach(i => i.addEventListener("input", () => { (i.nextElementSibling as HTMLOutputElement).textContent = (i as HTMLInputElement).id === "st-sens" ? (Number((i as HTMLInputElement).value) * 1000).toFixed(1) : (i as HTMLInputElement).value; }));
+    p.querySelectorAll("input[type=range]").forEach(i => i.addEventListener("input", () => { (i.nextElementSibling as HTMLOutputElement).textContent = (i as HTMLInputElement).id === "st-sens" ? (Number((i as HTMLInputElement).value) / 0.000384).toFixed(2) : (i as HTMLInputElement).value; }));
     p.querySelector("#st-done")!.addEventListener("click", () => {
       const v = (id: string) => (p.querySelector(`#${id}`) as HTMLInputElement).value;
       s.sensitivity = Number(v("st-sens")); s.fov = Number(v("st-fov")); (s as FpsSettings & { padSpeed?: number }).padSpeed = Number(v("st-pad"));
@@ -569,7 +569,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     // ── camera ──
     const watch = me.alive ? me : actors.filter(a => a.team === me.team && a.alive && a !== me)[specTarget] ?? actors.find(a => a.alive && a !== me) ?? me;
     if (watch === me) {
-      camera.position.set(me.body.pos.x, me.body.pos.y + me.body.eye, me.body.pos.z);
+      const footY = me.body.pos.y; if (Math.abs(footY - camFootY) > .6 || !me.body.grounded) camFootY = footY; else camFootY += (footY - camFootY) * Math.min(1, dt * 14);
+      const dip = Math.max(0, 1 - (now - me.body.landedAt) / 220) * landDip;
+      camera.position.set(me.body.pos.x, camFootY + me.body.eye - dip, me.body.pos.z);
       camera.rotation.set(player.pitch + punch.x, player.yaw + punch.y, 0);
     } else { // spectate: follow their eyes
       const e = eyeOf(watch); camera.position.lerp(e, Math.min(1, dt * 12)); camera.rotation.set(watch.pitch, watch.yaw, 0);
@@ -578,7 +580,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(settings.fov) / 2) / zoom));
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 18); camera.updateProjectionMatrix();
 
-    chars.sync(actors, dt, now, watch);
+    chars.sync(actors, dt, now, watch, me.team);
     vm.hidden = !me.alive || scopeLevel > 0 || watch !== me;
     vm.update(dt, now, me.body.speed2d() / Math.max(.1, me.weapon.spec.maxSpeed), me.body.grounded, me.weapon.reloadProgress(now), adsHeld && !scopeLevel ? 1 : 0);
     fx.update(now);
@@ -658,7 +660,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     }
     updateNades(dt, now);
   }
-  let realDtRef = 1 / 60;
+  let realDtRef = 1 / 60; let camFootY = 0; const landDip = .045;
   function footsteps(a: Actor, now: number) {
     const sp = a.body.speed2d(); if (!a.body.grounded || sp < 3.2 || a.body.crouch > .5) return; // walking/crouching is silent, like CS
     const last = stepAt.get(a.id) ?? 0; if (now - last < 330) return; stepAt.set(a.id, now);

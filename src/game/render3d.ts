@@ -85,8 +85,19 @@ function flashTexture() {
 }
 
 // ── third-person characters ──────────────────────────────────────────────────────────────────
-type Puppet = { root: THREE.Group; mixer?: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current?: string; gun?: THREE.Object3D; gunId?: WeaponId; dead: boolean; fallback: boolean };
-const TEAM_COLORS = { attack: ["#8a6a3e", "#5d4b33"], defend: ["#3c5670", "#2c3c4d"] } as const;
+type Puppet = { tag?: THREE.Sprite; root: THREE.Group; mixer?: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current?: string; gun?: THREE.Object3D; gunId?: WeaponId; dead: boolean; fallback: boolean };
+// CS2-style team read: attackers in sand/khaki with an orange band, defenders in strong navy blue
+const TEAM_COLORS = { attack: ["#b8863f", "#5b4a30"], defend: ["#2f62c4", "#1c2b48"] } as const;
+const TAG_COLOR = { attack: "#f0a030", defend: "#5aa2ff" } as const;
+function tagSprite(name: string, team: "attack" | "defend") {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 72; const g = c.getContext("2d")!;
+  g.font = "600 26px Inter, system-ui, sans-serif"; g.textAlign = "center"; g.lineWidth = 5; g.strokeStyle = "rgba(0,0,0,.75)";
+  g.strokeText(name, 128, 28); g.fillStyle = TAG_COLOR[team]; g.fillText(name, 128, 28);
+  g.beginPath(); g.moveTo(116, 42); g.lineTo(140, 42); g.lineTo(128, 62); g.closePath(); g.fill(); g.stroke(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true }));
+  s.scale.set(.9, .25, 1); s.position.y = 2.15; s.renderOrder = 999; return s;
+}
 
 export class Characters {
   private puppets = new Map<number, Puppet>(); private soldierOk = true;
@@ -94,6 +105,7 @@ export class Characters {
   private async make(a: Actor) {
     const root = new THREE.Group(); this.scene.add(root);
     const p: Puppet = { root, actions: {}, dead: false, fallback: false };
+    p.tag = tagSprite(a.name, a.team); p.tag.visible = false; root.add(p.tag);
     this.puppets.set(a.id, p);
     try {
       if (!this.soldierOk) throw new Error("no soldier");
@@ -101,7 +113,7 @@ export class Characters {
       scene.traverse(o => {
         const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = true; m.frustumCulled = false;
         const mat = (m.material as THREE.MeshStandardMaterial);
-        if (mat?.name === "team_primary" || mat?.name === "team_secondary") { m.material = mat.clone(); (m.material as THREE.MeshStandardMaterial).color.set(TEAM_COLORS[a.team][mat.name === "team_primary" ? 0 : 1]); }
+        if (mat?.name === "team_primary" || mat?.name === "team_secondary") { m.material = mat.clone(); const mm = m.material as THREE.MeshStandardMaterial; mm.color.set(TEAM_COLORS[a.team][mat.name === "team_primary" ? 0 : 1]); if (mat.name === "team_primary") { mm.emissive.set(TEAM_COLORS[a.team][0]); mm.emissiveIntensity = .12; } }
       });
       root.add(scene); p.mixer = new THREE.AnimationMixer(scene);
       for (const clip of animations) p.actions[clip.name] = p.mixer.clipAction(clip);
@@ -132,13 +144,14 @@ export class Characters {
     if (p.fallback) { scene.scale.setScalar(1 / .55); }
     p.gun = scene;
   }
-  sync(actors: Actor[], dt: number, now: number, local?: Actor) {
+  sync(actors: Actor[], dt: number, now: number, local?: Actor, myTeam?: Actor["team"]) {
     for (const a of actors) {
       if (a === local) continue;
       let p = this.puppets.get(a.id);
       if (!p) { void this.make(a); continue; }
       p.root.position.copy(a.body.pos); p.root.rotation.y = a.yaw + Math.PI;
       p.root.visible = true;
+      if (p.tag) p.tag.visible = a.alive && !!myTeam && a.team === myTeam; // teammates only, seen through walls like CS2
       if (!a.alive) { if (!p.dead) { p.dead = true; this.play(p, "death", .05); } }
       else {
         p.dead = false;
