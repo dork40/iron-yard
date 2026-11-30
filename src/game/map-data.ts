@@ -2,7 +2,7 @@
 // Coordinates are three.js world meters: x right, z toward the camera at yaw 0, y up. Rotation is in quarter turns.
 // `server/src/map-data.ts` is a generated copy (npm run sync:maps) so the authority uses the same walls.
 
-export type ArenaMapId = "sandstone" | "iron-yard" | "freight-terminal" | "foundry";
+export type ArenaMapId = "sandstone" | "iron-yard" | "freight-terminal" | "foundry" | "aim-range";
 export type PropId =
   | "container_blue" | "container_red" | "container_green" | "container_orange" | "crate" | "crate_small"
   | "barrel_red" | "barrel_blue" | "barrier" | "sandbags" | "pallets" | "lightpole" | "crane" | "forklift" | "wall"
@@ -43,39 +43,41 @@ const ring = (w: number, d: number): Placement[] => {
   return out;
 };
 // ── Sandstone: a fan-made layout homage to the classic two-site desert town (original textures/models) ──
-// North is -Z. About 116 x 120 m. T spawn south, CT spawn north between the sites, A north-east up Long, B north-west via tunnels.
+// North is -Z. About 96 x 100 m. T spawn south, CT spawn north between the sites, A north-east up Long, B north-west via tunnels.
 const SAND_OPEN: Rect[] = [
-  [-8, 20, 42, 57],     // T spawn
-  [20, 34, 38, 52],     // outside long
-  [26, 32, 26, 38],     // long doors passage (doors at z 30)
-  [26, 52, 16, 26],     // long corner (behind the doors, blue container)
-  [44, 54, 26, 36],     // pit
-  [42, 52, -36, 16],    // long A lane (~10 m) (ramp at the top)
-  [24, 54, -57, -36],   // A site (raised 2 m)
-  [16, 24, -52, -42],   // CT ramp up to A
-  [-8, 16, -57, -40],   // CT spawn
-  [-4, 4, -40, -14],    // CT mid
-  [-3, 4, -14, 34],     // mid (7 m)
-  [-6, -1, 34, 42],     // suicide (T spawn -> top mid)
-  [2, 8, 34, 42],       // top mid entrance
-  [8, 12, -30, 4],      // catwalk (raised 1.2 m, 4 m wide)
-  [4, 8, 0, 4],         // catwalk stairs from mid (by Xbox)
-  [4, 8, -10, 0],       // low wall mid | catwalk (filled explicitly)
-  [8, 30, -36, -30],    // A short (stairs up into A)
-  [-20, -4, -26, -21],  // mid to B
-  [-20, -15, -42, -26], // mid to B, north leg
-  [-25, -8, -54, -42],  // B doors room / CT -> B
-  [-27, -25, -48, -43], // B doors
-  [-27, -25, -54, -51], // B window (sill + lintel explicit)
-  [-52, -27, -57, -30], // B site
-  [-40, -34, -30, -14], // B tunnels exit
-  [-42, -28, -14, -4],  // tunnel junction
-  [-28, -4, -9, -4],    // lower tunnels -> lower mid
-  [-41, -35, -4, 38],   // upper tunnels (6 m)
-  [-42, -8, 38, 48],    // outside tunnels
+  [-6, 12, 38, 48],     // T spawn
+  [12, 27, 34, 44],     // outside long
+  [21, 27, 24, 34],     // long doors passage (doors at z 28)
+  [21, 44, 14, 24],     // long corner (behind the doors, blue container)
+  [37, 45, 24, 32],     // pit
+  [35, 45, -31, 14],    // long A lane (10 m) (ramp at the top)
+  [27, 45, -47, -31],   // A site (raised 2 m, 18 x 16)
+  [6, 13, -49, -44],    // CT spawn -> A
+  [9, 13, -44, -34],    // CT -> A, south leg
+  [13, 27, -38, -34],   // CT ramp up to A
+  [-6, 6, -49, -39],    // CT spawn
+  [-4, 4, -39, -13],    // CT mid
+  [-3, 4, -13, 30],     // mid (7 m)
+  [-6, -1, 30, 38],     // suicide (T spawn -> top mid)
+  [2, 8, 30, 38],       // top mid entrance
+  [7, 11, -25, 4],      // catwalk (raised 1.2 m, 4 m wide)
+  [3, 7, 0, 4],         // catwalk stairs from mid (by Xbox)
+  [3, 7, -10, 0],       // low wall mid | catwalk (filled explicitly)
+  [7, 31, -31, -25],    // A short (stairs up into A)
+  [-23, -4, -28, -23],  // mid to B
+  [-17, -6, -49, -44],  // CT spawn -> B
+  [-23, -17, -49, -23], // CT -> B corridor
+  [-27, -23, -36, -31], // B doors
+  [-27, -23, -46, -43], // B window (sill + lintel explicit)
+  [-46, -27, -48, -31], // B site
+  [-36, -30, -31, -16], // B tunnels exit
+  [-38, -26, -16, -7],  // tunnel junction
+  [-26, -3, -11, -7],   // lower tunnels -> lower mid
+  [-36, -30, -7, 32],   // upper tunnels (6 m)
+  [-36, -6, 32, 40],    // outside tunnels
 ];
 function sandstoneBlocks(): Block[] {
-  const [minX, maxX, minZ, maxZ] = [-58, 58, -60, 60], cols = maxX - minX, rows = maxZ - minZ;
+  const [minX, maxX, minZ, maxZ] = [-48, 48, -50, 50], cols = maxX - minX, rows = maxZ - minZ;
   const open = (x: number, z: number) => SAND_OPEN.some(([a, b, c, d]) => x > a && x < b && z > c && z < d);
   const solid = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => !open(minX + c + .5, minZ + r + .5)));
   const used = solid.map(row => row.map(() => false)), out: Block[] = [], mats: Block["m"][] = ["sand", "plaster", "sand", "stone", "plaster", "sand", "brick"];
@@ -100,70 +102,71 @@ function sandstoneBlocks(): Block[] {
       return F(x0, x1, z1 - (z1 - z0) * bnd, z1 - (z1 - z0) * a, h);
     });
   out.push(
-    // A site platform (2 m) + ramp up from long (5 steps going north) + CT ramp (going east) + goose ledge
-    F(24, 54, -57, -36, 2), ...stairs(42, 52, -36, -31, "-z", .8, 3), ...stairs(16, 24, -52, -42, "+x", 0, 5),
-    { x0: 49, x1: 53.98, z0: -56.98, z1: -52, y: 2, h: .4, m: "sand", walk: true }, // goose ledge
+    // A site platform (2 m) + ramp up from long (3 steps going north) + CT ramp (going east) + goose ledge
+    F(27, 45, -47, -31, 2), ...stairs(35, 45, -31, -26, "-z", .8, 3), ...stairs(17, 27, -38, -34, "+x", 0, 5),
+    { x0: 40, x1: 44.98, z0: -46.98, z1: -43, y: 2, h: .4, m: "sand", walk: true }, // goose ledge
     // long is a raised lane (0.8 m): two steps up behind the long doors; the pit sinks back to street level
-    ...stairs(26, 32, 26, 28.6, "-z", 0, 2), F(26, 52, 16, 26, .8), F(42, 52, -31, 16, .8), F(44, 47, 26, 27.4, .4, "sand"),
+    ...stairs(21, 27, 24, 26.6, "-z", 0, 2), F(21, 44, 14, 24, .8), F(35, 45, -26, 14, .8), F(37, 40, 24, 25.4, .4, "sand"),
     // catwalk at 1.2 m: stairs up from mid, the walkway, A short at 1.2 -> 1.6 -> 2.0 into A
-    ...stairs(4, 8, 0, 4, "+x", 0, 3), F(8, 12, -30, 4, 1.2), F(8, 20, -36, -30, 1.2), F(20, 22, -36, -30, 1.6), F(22, 30, -36, -30, 2),
-    { x0: 4, x1: 8, z0: -10, z1: 0, h: 1.8, m: "plaster" }, // low wall between mid and catwalk (look/drop over it)
-    // B back plat (two steps) and the B tunnels exit lip
-    F(-52, -44, -57, -48, .4), { x0: -51.98, x1: -46, z0: -56.98, z1: -50, y: .4, h: .4, m: "stone", walk: true },
-    // mid doors: two plank leaves with a ~1.6 m gap, stone frame and lintel
-    { x0: -3, x1: -1.1, z0: -15.4, z1: -14.6, h: 3.2, m: "wood" }, { x0: 1.1, x1: 4, z0: -15.4, z1: -14.6, h: 3.2, m: "wood" },
-    { x0: -4.4, x1: 4.4, z0: -16, z1: -14, y: 3.2, h: 3.1, m: "stone" },
-    // long doors (z 30): leaves + lintel
-    { x0: 26, x1: 27.8, z0: 29.6, z1: 30.4, h: 3.2, m: "wood" }, { x0: 30.2, x1: 32, z0: 29.6, z1: 30.4, h: 3.2, m: "wood" },
-    { x0: 25.6, x1: 32.4, z0: 29, z1: 31, y: 3.2, h: 3.1, m: "stone" },
+    ...stairs(3, 7, 0, 4, "+x", 0, 3), F(7, 11, -25, 4, 1.2), F(7, 19, -31, -25, 1.2), F(19, 21, -31, -25, 1.6), F(21, 31, -31, -25, 2),
+    { x0: 3, x1: 7, z0: -10, z1: 0, h: 1.8, m: "plaster" }, // low wall between mid and catwalk (look/drop over it)
+    // B back plat (two steps)
+    F(-46, -39, -48, -41, .4), { x0: -45.98, x1: -41, z0: -47.98, z1: -44, y: .4, h: .4, m: "stone", walk: true },
+    // mid doors: two plank leaves with a ~2.2 m gap, stone frame and lintel
+    { x0: -3, x1: -1.1, z0: -13.4, z1: -12.6, h: 3.2, m: "wood" }, { x0: 1.1, x1: 4, z0: -13.4, z1: -12.6, h: 3.2, m: "wood" },
+    { x0: -4.4, x1: 4.4, z0: -14, z1: -12, y: 3.2, h: 3.1, m: "stone" },
+    // long doors (z 28): leaves + lintel
+    { x0: 21, x1: 22.8, z0: 27.6, z1: 28.4, h: 3.2, m: "wood" }, { x0: 25.2, x1: 27, z0: 27.6, z1: 28.4, h: 3.2, m: "wood" },
+    { x0: 20.6, x1: 27.4, z0: 27, z1: 29, y: 3.2, h: 3.1, m: "stone" },
     // B doors lintel (big double doors, both leaves swung open) + B window sill and lintel
-    { x0: -27.4, x1: -24.6, z0: -48.4, z1: -42.6, y: 3.8, h: 2.6, m: "stone" },
-    { x0: -27, x1: -25, z0: -54, z1: -51, h: 1.1, m: "brick" }, { x0: -27, x1: -25, z0: -54, z1: -51, y: 2.5, h: 3.8, m: "brick" },
+    { x0: -27.4, x1: -22.6, z0: -36.4, z1: -30.6, y: 3.8, h: 2.6, m: "stone" },
+    { x0: -27, x1: -23, z0: -46, z1: -43, h: 1.1, m: "brick" }, { x0: -27, x1: -23, z0: -46, z1: -43, y: 2.5, h: 3.8, m: "brick" },
     // arches over the open connections
-    { x0: -8.4, x1: -.6, z0: 41, z1: 43, y: 4, h: 3, m: "stone" },          // T spawn -> suicide
-    { x0: 1.6, x1: 8.4, z0: 41, z1: 43, y: 4, h: 3, m: "stone" },           // top mid
-    { x0: -4.4, x1: 4.4, z0: -41, z1: -39, y: 4.4, h: 3, m: "stone" },      // CT mid -> CT spawn
-    { x0: -40.4, x1: -33.6, z0: -31, z1: -29, y: 3.4, h: 3, m: "stone" },   // B tunnels exit
-    { x0: -8.6, x1: -7.4, z0: -54, z1: -42, y: 4, h: 3, m: "stone" },       // CT -> B
-    { x0: 19.6, x1: 34.4, z0: 37, z1: 39, y: 4.2, h: 3, m: "stone" },        // outside long
+    { x0: -6.4, x1: -.6, z0: 37, z1: 39, y: 4, h: 3, m: "stone" },          // T spawn -> suicide
+    { x0: 1.6, x1: 8.4, z0: 37, z1: 39, y: 4, h: 3, m: "stone" },           // top mid
+    { x0: -4.4, x1: 4.4, z0: -40, z1: -38, y: 4.4, h: 3, m: "stone" },      // CT mid -> CT spawn
+    { x0: -36.4, x1: -29.6, z0: -32, z1: -30, y: 3.4, h: 3, m: "stone" },   // B tunnels exit
+    { x0: -6.6, x1: -5.4, z0: -49, z1: -44, y: 4, h: 3, m: "stone" },       // CT -> B
+    { x0: 5.4, x1: 6.6, z0: -49, z1: -44, y: 4, h: 3, m: "stone" },         // CT -> A
+    { x0: 11.6, x1: 27.4, z0: 33, z1: 35, y: 4.2, h: 3, m: "stone" },       // outside long
     // tunnel ceilings (upper tunnels, junction, lower tunnels)
-    { x0: -41, x1: -35, z0: -4, z1: 30, y: 3.4, h: .6, m: "stone" }, { x0: -42, x1: -28, z0: -14, z1: -4, y: 3.4, h: .6, m: "stone" },
-    { x0: -28, x1: -4.5, z0: -9, z1: -4, y: 3.2, h: .6, m: "stone" },
+    { x0: -36, x1: -30, z0: -7, z1: 26, y: 3.4, h: .6, m: "stone" }, { x0: -38, x1: -26, z0: -16, z1: -7, y: 3.4, h: .6, m: "stone" },
+    { x0: -26, x1: -3.5, z0: -11, z1: -7, y: 3.2, h: .6, m: "stone" },
   );
   return out;
 }
 const sandstoneProps: Placement[] = [
   // long: the blue container behind the doors, A car at the top of long, pit cover
-  { p: "container_blue", x: 35, z: 19.5, r: 1, y: .8 }, { p: "car_sedan", x: 47.5, z: -26.5, y: .8 }, { p: "crate_stack", x: 50, z: 30, r: 1 },
-  { p: "wood_door_open", x: 26.2, z: 31.4, r: 1 }, { p: "barrel_wood", x: 44, z: 2, y: .8 }, { p: "barrel_wood", x: 50.8, z: -8, y: .8 }, { p: "pot_large", x: 51, z: 12, y: .8 },
+  { p: "container_blue", x: 31, z: 18.5, r: 1, y: .8 }, { p: "car_sedan", x: 41, z: -21, y: .8 }, { p: "crate_stack", x: 42, z: 29, r: 1 },
+  { p: "wood_door_open", x: 21.2, z: 29.4, r: 1 }, { p: "barrel_wood", x: 36, z: 0, y: .8 }, { p: "barrel_wood", x: 44.4, z: -8, y: .8 }, { p: "pot_large", x: 44.4, z: 10, y: .8 },
   // A site: boxes on the plat, goose barrels, A short cover
-  { p: "crate_stack", x: 36, z: -46, y: 2 }, { p: "crate", x: 30, z: -52, y: 2 }, { p: "crate", x: 30, z: -52, y: 3.2 }, { p: "crate", x: 31.2, z: -52, y: 2 },
-  { p: "barrel_wood", x: 47.5, z: -55.5, y: 2 }, { p: "crate", x: 44, z: -40, y: 2 }, { p: "pot_large", x: 26, z: -55.5, y: 2 },
+  { p: "crate_stack", x: 35, z: -40, y: 2 }, { p: "crate", x: 30, z: -44, y: 2 }, { p: "crate", x: 30, z: -44, y: 3.2 }, { p: "crate", x: 31.2, z: -44, y: 2 },
+  { p: "barrel_wood", x: 38.5, z: -46.3, y: 2 }, { p: "crate", x: 43.5, z: -36, y: 2 }, { p: "pot_large", x: 28, z: -46.4, y: 2 },
   // mid: Xbox, cover at top mid, car wreck at CT mid
-  { p: "crate", x: 1.8, z: 6 }, { p: "barrel_wood", x: -2.4, z: 30 }, { p: "car_wreck", x: -2.4, z: -32 }, { p: "pot_large", x: -2.4, z: 18 },
-  { p: "awning", x: 5, z: 41, y: 2.9 }, { p: "awning", x: 29, z: 33, y: 2.6, r: 1 },
+  { p: "crate", x: 2, z: 6 }, { p: "barrel_wood", x: -2.3, z: 26 }, { p: "car_wreck", x: -2.4, z: -30 }, { p: "pot_large", x: -2.3, z: 14 },
+  { p: "awning", x: 5, z: 37, y: 2.9 }, { p: "awning", x: 24, z: 31, y: 2.6, r: 1 },
   // CT spawn
-  { p: "crate_stack", x: 6, z: -50 }, { p: "barrel_wood", x: -6.8, z: -56 }, { p: "awning", x: -6.5, z: -48, y: 2.6, r: 1 },
+  { p: "crate_stack", x: 3, z: -47 }, { p: "barrel_wood", x: -5.4, z: -48.4 }, { p: "awning", x: -5, z: -42, y: 2.6, r: 1 },
   // B site: B car by the doors, boxes, back plat cover, tunnel exit
-  { p: "car_sedan", x: -30, z: -40 }, { p: "crate_stack", x: -42, z: -44 }, { p: "crate", x: -36, z: -52 }, { p: "crate", x: -50, z: -38 },
-  { p: "wood_door_open", x: -28.2, z: -49.2, r: 0 }, { p: "wood_door_open", x: -28.2, z: -41.8, r: 0 }, { p: "barrel_wood", x: -50.5, z: -55.5, y: .8 },
-  { p: "pot_large", x: -33, z: -32 },
+  { p: "car_sedan", x: -30, z: -40 }, { p: "crate_stack", x: -36, z: -42 }, { p: "crate", x: -33, z: -46 }, { p: "crate", x: -44, z: -34 },
+  { p: "wood_door_open", x: -27.9, z: -36.6, r: 0 }, { p: "wood_door_open", x: -27.9, z: -31.4, r: 0 }, { p: "barrel_wood", x: -44.5, z: -46.5, y: .8 },
+  { p: "pot_large", x: -29, z: -32 },
   // tunnels + T side
-  { p: "barrel_wood", x: -40.4, z: 10 }, { p: "crate", x: -40.6, z: -12.6 }, { p: "barrel_wood", x: -29, z: -5 }, { p: "crate_stack", x: -20, z: 46 },
-  { p: "car_wreck", x: 16.5, z: 55.5, r: 1 }, { p: "pot_large", x: -6.8, z: 55.6 }, { p: "barrel_wood", x: 33, z: 51 }, { p: "crate", x: 22, z: 40 },
+  { p: "barrel_wood", x: -35.4, z: 10 }, { p: "crate", x: -37.3, z: -13 }, { p: "barrel_wood", x: -24, z: -7.5 }, { p: "crate_stack", x: -20, z: 38.8 },
+  { p: "car_wreck", x: 8, z: 46.5, r: 1 }, { p: "pot_large", x: -5.2, z: 47.2 }, { p: "barrel_wood", x: 25, z: 42.5 }, { p: "crate", x: 18, z: 36.5 },
 ];
 const mirror = (list: Placement[]): Placement[] => list.flatMap(o => [o, { ...o, x: -o.x, z: -o.z, r: ((((o.r ?? 0) + 2) % 4) as 0 | 1 | 2 | 3) }]);
 
 export const maps: Record<ArenaMapId, MapData> = {
   sandstone: {
     id: "sandstone", name: "Sandstone", description: "Desert town with two bombsites: long A, mid doors, and the B tunnels.",
-    size: [116, 120], ground: "sand",
+    size: [96, 100], ground: "sand",
     blocks: sandstoneBlocks(),
     props: sandstoneProps,
-    playerSpawns: [[2, 0, 50], [6, 0, 52], [10, 0, 50], [14, 0, 52], [8, 0, 54]],
-    botSpawns: [[0, 0, -48], [4, 0, -52], [8, 0, -46], [12, 0, -50], [-4, 0, -52]],
-    sites: [{ name: "A", rect: [27, 52, -56, -38] }, { name: "B", rect: [-50, -32, -54, -36] }],
-    buyZones: { attack: [-8, 20, 42, 57], defend: [-8, 16, -57, -40] },
+    playerSpawns: [[2, 0, 43], [4, 0, 41], [8, 0, 42], [-2, 0, 45], [0, 0, 41]],
+    botSpawns: [[0, 0, -40.5], [-3, 0, -46], [3, 0, -42], [-3, 0, -42], [0, 0, -47]],
+    sites: [{ name: "A", rect: [35, 44, -46, -38] }, { name: "B", rect: [-44, -35, -46, -38] }],
+    buyZones: { attack: [-6, 12, 38, 48], defend: [-6, 6, -49, -39] },
     atmosphere: { skyTop: "#7fb2e3", skyHorizon: "#ece3cf", fog: "#e8dcc2", fogNear: 55, fogFar: 230, sun: "#fff1d6", sunIntensity: 4.6,
       sunDir: [-0.55, 0.6, 0.4], ambient: "#c4d2e2", ground: "#c9ab7c", lampColor: "#ffd9a0", exposure: 1.05 },
   },
@@ -228,6 +231,20 @@ export const maps: Record<ArenaMapId, MapData> = {
     sites: [{ name: "A", rect: [-6, 6, -6, 6] }, { name: "B", rect: [10, 20, -20, -10] }], buyZones: { attack: [-20, -10, 12, 20], defend: [10, 20, -20, -12] },
     atmosphere: { skyTop: "#2a2340", skyHorizon: "#e0784a", fog: "#7a4a3c", fogNear: 22, fogFar: 85, sun: "#ff9a5a", sunIntensity: 2.2,
       sunDir: [0.8, 0.22, 0.3], ambient: "#6a5a78", ground: "#3a3331", lampColor: "#ffb36b", exposure: 1.1, night: true },
+  },
+  // aim trainer range (not a bomb map: the Iron Yard menu hides it from the map list)
+  "aim-range": {
+    id: "aim-range", name: "Aim Range", description: "Flat practice range with a back wall and a few cover boxes.",
+    size: [36, 48], ground: "concrete",
+    props: [
+      ...ring(36, 48),
+      { p: "crate", x: -7, z: -8 }, { p: "crate", x: 7, z: -8 }, { p: "crate", x: 7, z: -8, y: 1.2 },
+      { p: "barrier", x: -3, z: -15, r: 1 }, { p: "barrier", x: 4, z: -18, r: 1 }, { p: "crate_small", x: -12, z: -14 },
+    ],
+    playerSpawns: [[0, 0, 4]], botSpawns: [[0, 0, -14]],
+    sites: [], buyZones: { attack: [-4, 4, 0, 8], defend: [-4, 4, -18, -10] },
+    atmosphere: { skyTop: "#5b86b8", skyHorizon: "#dfe6ea", fog: "#c9d3d8", fogNear: 60, fogFar: 160, sun: "#fff4e0", sunIntensity: 3,
+      sunDir: [-0.4, 0.8, 0.45], ambient: "#b0c0d0", ground: "#5a5a58", lampColor: "#ffe2b0", exposure: 1.05 },
   },
 };
 export const arenaMapIds = Object.keys(maps) as ArenaMapId[];

@@ -16,6 +16,11 @@ export type Actor = {
   flashedUntil: number; lastHurt: number; model?: THREE.Group;
 };
 
+/** Mode switches (deathmatch / arms race): free-for-all targeting and spawn protection. Set by modes.ts. */
+export const modeRules: { ffa: boolean; invulnerable: (a: Actor, now: number) => boolean } = { ffa: false, invulnerable: () => false };
+/** true if b is a valid target for a (teams, or everyone in free-for-all) */
+export const isEnemy = (a: Actor, b: Actor) => a !== b && (modeRules.ffa || a.team !== b.team);
+
 export function makeActor(id: number, name: string, team: Team, isBot: boolean, boxes: () => Box[]): Actor {
   const secondary: WeaponId = team === "attack" ? "p18" : "k12";
   return {
@@ -56,7 +61,7 @@ export function traceShot(shooter: Actor, origin: THREE.Vector3, dir: THREE.Vect
   const wall = Math.min(range, rayBoxes(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, boxes, range), dir.y < 0 ? -origin.y / dir.y : Infinity);
   let hit: { a: Actor; t: number; group: HitGroup } | undefined;
   for (const a of actors) {
-    if (a === shooter || !a.alive || (!friendlyFire && a.team === shooter.team)) continue;
+    if (a === shooter || !a.alive || (!friendlyFire && !isEnemy(shooter, a))) continue;
     const r = hitTest(a, origin, dir, wall); if (r && (!hit || r.t < hit.t)) hit = { a, t: r.t, group: r.group };
   }
   if (!hit) return { distance: wall, damage: 0, armorDamage: 0, killed: false, end: origin.clone().addScaledVector(dir, wall), wallNormal: wall < range ? new THREE.Vector3() : undefined };
@@ -66,7 +71,7 @@ export function traceShot(shooter: Actor, origin: THREE.Vector3, dir: THREE.Vect
 
 /** Apply damage; returns true if it killed. */
 export function applyDamage(victim: Actor, attacker: Actor, hp: number, armorDmg: number, now: number) {
-  if (!victim.alive) return false;
+  if (!victim.alive || modeRules.invulnerable(victim, now)) return false;
   victim.health = Math.max(0, victim.health - hp); victim.armor = Math.max(0, victim.armor - armorDmg); victim.lastHurt = now;
   attacker.damageThisRound.set(victim.id, (attacker.damageThisRound.get(victim.id) ?? 0) + hp);
   if (victim.health > 0) return false;

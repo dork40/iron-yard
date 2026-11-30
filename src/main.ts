@@ -2,7 +2,20 @@ import "./style.css";
 import { aiBottleScore, aiRpsChoice, bottleMissPenalty, bottleRoundMs, bottleScore, bottleTargetMs, bottlesPerWave, createBottleSchedule, createRoundTiming, falseStart, ghostStarterTargetMs, randomBetween, randomDuelWord, resolveRps, resolveShot, rpsDecisionMs, settings } from "./game/rules";
 import { isMuted, loadMuted, playSound, toggleMuted } from "./game/audio";
 import { aiTrailScore, createTrail, isValidTrailScore, scoreTrail, type TrailPoint } from "./game/trail";
-import { arenaView, mountArena, unmountArena } from "./game/arena";
+import { adminStats, cloud, fetchBoard, initCloud, readLocalRating, recordRanked, saveCloudProfile, schedulePush, sendMagicLink, signInWithGoogle, signOut, submitDaily, submitScore, trackGameStart, trackVisit, type BoardMode, type BoardRow } from "./services/cloud";
+import { boardModeFor, dailyMode, dailyNumber, dailySeed, mulberry32, saveDailyRecord, seededBetween, shareOrCopy, shareText, todaysRecord, type DailyMode, type DailyRecord } from "./services/daily";
+import { botRatingFor, nextRating, rankBadge, rankFor } from "./services/rating";
+import { installState, isIos, onInstallChange, promptInstall, registerServiceWorker } from "./services/pwa";
+import * as clips from "./services/clips";
+import { accountPanel, avatarColors, dailyBody, esc, installCta, leaderboardBody, rankPanel, statsBody, type BoardState } from "./ui/site";
+// Iron Yard (three.js + the FPS) is loaded on demand so the title screen stays small.
+type ArenaModule = typeof import("./game/arena");
+let arenaModule: ArenaModule | undefined;
+let arenaLoading: Promise<void> | undefined;
+function loadArena() {
+  arenaLoading ??= import("./game/arena").then(module => { arenaModule = module; if (page === "game" && mode === "arena-skirmish") render(); }).catch(() => { arenaLoading = undefined; });
+  return arenaLoading;
+}
 import { multiplayer } from "./services/multiplayer";
 import { authority } from "./services/authority";
 import { westernScene } from "./ui/scene";
@@ -11,9 +24,9 @@ import { flash, gunshotJuice, popText, sfx, shake, shatter } from "./ui/fx";
 import { onPad, onPadConnection, onPadFrame, padState, type PadButton } from "./input/gamepad";
 import type { AiDifficulty, DuelResult, DirectGameMode, GameMode, LocalModeStats, MultiplayerGameMode, MultiplayerRound, PlayerProfile, Room, Round, RpsChoice } from "./types";
 
-type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile";
+type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile" | "leaderboard" | "daily" | "stats";
 const appVersion = "6.0.0";
-if ("serviceWorker" in navigator) window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined));
+registerServiceWorker();
 const root = document.querySelector<HTMLDivElement>("#app")!;
 const mobileViewport = window.matchMedia("(max-width: 700px)");
 let page: Page = "home";
@@ -64,11 +77,32 @@ let trailArmed = false;
 let resultShownAt = 0;
 let lastBottleCount = 0;
 
+let dailyActive = false;
+let dailyNotice = "";
+let dailyShare: string | undefined;
+let rpsStreak = 0;
+let accountNotice = "";
+let accountBusy = false;
+let iosHintShown = false;
+let avatarColor = localStorage.getItem("high-noon-avatar") ?? avatarColors[0]!;
+let siteStats: Awaited<ReturnType<typeof adminStats>> | null = null;
+let board: { mode: BoardMode | "daily"; period: "all" | "week" | "daily"; rows: BoardRow[]; status: "loading" | "ok" | "offline" | "missing" } = { mode: "quick-draw", period: "week", rows: [], status: "loading" };
+let seriesCounted = false;
+function seriesWinsTotal() { return Number(localStorage.getItem("high-noon-series-wins") ?? 0) || 0; }
+function countSeriesWin() {
+  if (mode !== "showdown-series" || multiplayerRoom) return;
+  if (seriesPlayerWins < 3) { seriesCounted = false; return; }
+  if (seriesCounted) return;
+  seriesCounted = true;
+  const total = seriesWinsTotal() + 1;
+  try { localStorage.setItem("high-noon-series-wins", String(total)); } catch { /* optional */ }
+  void submitScore("series-wins", total);
+}
 function readStats() {
   try { return JSON.parse(localStorage.getItem("high-noon-stats") ?? "{\"wins\":0,\"losses\":0,\"best\":null}") as { wins: number; losses: number; best: number | null }; }
   catch { return { wins: 0, losses: 0, best: null }; }
 }
-function saveStats() { try { localStorage.setItem("high-noon-stats", JSON.stringify(stats)); } catch { /* Storage is optional. */ } }
+function saveStats() { try { localStorage.setItem("high-noon-stats", JSON.stringify(stats)); } catch { /* Storage is optional. */ } schedulePush(); }
 function readProfile(): PlayerProfile {
   const fallback: PlayerProfile = { displayName: "Unnamed Drifter", title: "Dusty Greenhorn", badges: [], winStreak: 0, bestWinStreak: 0, modes: {} };
   try {
@@ -77,7 +111,7 @@ function readProfile(): PlayerProfile {
     return { ...fallback, ...saved, displayName: typeof saved.displayName === "string" ? saved.displayName : fallback.displayName, modes: saved.modes ?? {} };
   } catch { return fallback; }
 }
-function saveProfile() { try { localStorage.setItem("high-noon-profile", JSON.stringify(profile)); } catch { /* Storage is optional. */ } }
+function saveProfile() { try { localStorage.setItem("high-noon-profile", JSON.stringify(profile)); } catch { /* Storage is optional. */ } schedulePush(); }
 function escapeHtml(value: string) { return value.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]!); }
 function updateTitleAndBadges() {
   const wins = stats.wins;
@@ -100,8 +134,15 @@ function recordResult(gameMode: GameMode, outcome: "win" | "loss", reactionMs?: 
 }
 function clearTimers() { window.clearTimeout(drawTimer); window.clearTimeout(opponentTimer); drawTimer = undefined; opponentTimer = undefined; }
 function nav(next: Page) {
-  if (page === "game" && mode === "arena-skirmish") unmountArena();
+  if (page === "game" && mode === "arena-skirmish") arenaModule?.unmountArena();
+  if (page === "game" && next !== "game") { dailyActive = false; void stopClip(false); }
   clearTimers();
+  if (next === "game") { trackGameStart(mode); if (mode === "arena-skirmish") void loadArena(); }
+  const hash = next === "profile" || next === "leaderboard" || next === "daily" || next === "stats" ? `#${next}` : "";
+  if (location.hash !== hash) history.replaceState(null, "", hash || location.pathname + location.search);
+  if (next !== page) trackVisit(hash ? `/${hash}` : next === "game" ? `/play/${mode}` : `/${next === "home" ? "" : next}`);
+  if (next === "leaderboard") void loadBoard();
+  if (next === "stats") { siteStats = null; void adminStats().then(result => { siteStats = result; if (page === "stats") render(); }); }
   const keepRoom = next === "multiplayer" || (next === "game" && multiplayerRoom?.status === "playing");
   if (!keepRoom) {
     stopRoomSubscription?.(); stopRoomSubscription = undefined;
@@ -153,7 +194,7 @@ function seriesChampionView(won: boolean, multiplayer = false, canRematch = true
 function layout(content: string) {
   const navButton = (target: Page, label: string, extra = "") => `<button class="nav-link${extra}" data-page="${target}"${page === target ? " aria-current=\"page\"" : ""}>${label}</button>`;
   return `<main class="shell site-shell page-${page}">
-    <header class="masthead"><button class="brand" data-page="home" aria-label="High Noon Showdown title screen">${star(18)}<span class="brand-text"><b>HIGH NOON</b><em>SHOWDOWN</em></span></button><nav aria-label="Primary navigation">${navButton("mode-select", "PLAY")}${navButton("multiplayer", "ONLINE")}${navButton("profile", "PROFILE")}${navButton("how-to", "RULES", " nav-wide")}<button id="sound-toggle" class="nav-link sound" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></nav></header>
+    <header class="masthead"><button class="brand" data-page="home" aria-label="High Noon Showdown title screen">${star(18)}<span class="brand-text"><b>HIGH NOON</b><em>SHOWDOWN</em></span></button><nav aria-label="Primary navigation">${navButton("mode-select", "PLAY")}${navButton("multiplayer", "ONLINE")}${navButton("daily", "DAILY")}${navButton("leaderboard", "BOARDS", " nav-wide")}${navButton("profile", "PROFILE")}${navButton("how-to", "RULES", " nav-wide")}<button id="sound-toggle" class="nav-link sound" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></nav></header>
     ${content}
     <footer><span>HIGH NOON SHOWDOWN</span><span class="pad-legend">${hint("ESC · BACK", "", `${glyph("b")} BACK · ${glyph("start")} MENU`)}</span><span>v${appVersion}</span></footer>
   </main>`;
@@ -204,8 +245,11 @@ function homeView() {
         <div class="title-links">
           <button class="menu-link" data-page="multiplayer">ONLINE DUEL</button>
           <button class="menu-link" id="home-iron-yard">IRON YARD</button>
+          <button class="menu-link daily-link" data-page="daily">DAILY #${dailyNumber()}${todaysRecord() ? " ✓" : ""}</button>
+          <button class="menu-link" data-page="leaderboard">LEADERBOARDS</button>
           <button class="menu-link" data-page="profile">PROFILE</button>
           <button class="menu-link" data-page="how-to">HOW TO PLAY</button>
+          ${installCta(installState(), iosHintShown)}
         </div>
       </nav>
       <p class="title-hint">${hint("PRESS ENTER TO PLAY", "TAP PLAY", `PRESS ${glyph("a")} TO PLAY`)}</p>
@@ -214,11 +258,20 @@ function homeView() {
   </main>`;
 }
 function profileView() {
+  const modeName = (gameMode: string) => modeInfo.find(item => item.id === gameMode)?.name.toUpperCase() ?? gameMode.replaceAll("-", " ").toUpperCase();
   const rows = Object.entries(profile.modes).map(([gameMode, value]) => {
     const modeStats = value!;
-    return `<tr><th>${gameMode.replaceAll("-", " ").toUpperCase()}</th><td>${modeStats.played}</td><td>${modeStats.wins} / ${modeStats.losses}</td><td>${modeStats.bestReactionMs === null ? "--" : `${modeStats.bestReactionMs} MS`}</td></tr>`;
-  }).join("") || `<tr><td colspan="4">No rounds recorded yet. Practice against Ash to build your legend.</td></tr>`;
-  return layout(`<section class="page-header"><p class="eyebrow">LOCAL PLAYER PROFILE</p><h1>${profile.title}</h1><p>Your profile stays on this device. No account or personal information is required.</p></section><section class="profile-card"><form id="profile-form"><label for="display-name">DISPLAY NAME <input id="display-name" maxlength="24" value="${escapeHtml(profile.displayName)}" autocomplete="nickname" /></label><button class="primary">SAVE NAME</button></form><div class="profile-stats"><div><span>WIN STREAK</span><b>${profile.winStreak}</b></div><div><span>BEST STREAK</span><b>${profile.bestWinStreak}</b></div><div><span>CAREER</span><b>${stats.wins} W / ${stats.losses} L</b></div></div><p class="eyebrow">BADGES</p><p class="badges">${profile.badges.length ? profile.badges.map(badge => `<span>${badge}</span>`).join("") : "Earn your first win to pin a badge here."}</p></section><section class="profile-history"><h2>Mode Record</h2><table><thead><tr><th>MODE</th><th>PLAYED</th><th>W / L</th><th>BEST DRAW</th></tr></thead><tbody>${rows}</tbody></table></section>`);
+    const rate = modeStats.played ? Math.round(modeStats.wins / modeStats.played * 100) : 0;
+    return `<tr><th>${modeName(gameMode)}</th><td>${modeStats.played}</td><td>${modeStats.wins} / ${modeStats.losses}</td><td><span class="winbar" style="--w:${rate}%"></span>${rate}%</td><td>${modeStats.bestReactionMs === null ? "--" : `${modeStats.bestReactionMs} MS`}</td></tr>`;
+  }).join("") || `<tr><td colspan="5">No rounds recorded yet. Practice against Ash to build your legend.</td></tr>`;
+  const signedIn = Boolean(cloud.user());
+  const color = cloud.profile()?.avatar_color ?? avatarColor;
+  const rating = cloud.rating();
+  const account = accountPanel({ configured: cloud.configured(), signedIn, email: cloud.user()?.email, cloud: cloud.profile(), tablesMissing: cloud.tablesMissing(), googleAvailable: cloud.googleAvailable(), notice: accountNotice, busy: accountBusy }, profile.displayName, color);
+  return layout(`<section class="page-header profile-header"><p class="eyebrow">${signedIn ? "CLOUD PLAYER PROFILE" : "GUEST PLAYER PROFILE"}</p><div class="profile-title">${rankBadge(rating.rating, 64)}<h1>${profile.title}</h1></div><p>${signedIn ? "Signed in: your record follows you to every device." : "Your profile stays on this device until you sign in. No account is needed to play."}</p></section>
+  <div class="profile-grid"><section class="profile-card"><form id="profile-form"><label for="display-name">DISPLAY NAME <input id="display-name" maxlength="24" value="${escapeHtml(profile.displayName)}" autocomplete="nickname" /></label><button class="primary">SAVE NAME</button></form><div class="profile-stats"><div><span>WIN STREAK</span><b>${profile.winStreak}</b></div><div><span>BEST STREAK</span><b>${profile.bestWinStreak}</b></div><div><span>CAREER</span><b>${stats.wins} W / ${stats.losses} L</b></div><div><span>BEST DRAW</span><b>${stats.best ? `${stats.best} MS` : "--"}</b></div><div><span>SERIES WON</span><b>${seriesWinsTotal()}</b></div><div><span>RANK</span><b>${rankFor(rating.rating).name.toUpperCase()}</b></div></div><p class="eyebrow">BADGES</p><p class="badges">${profile.badges.length ? profile.badges.map(badge => `<span>${badge}</span>`).join("") : "Earn your first win to pin a badge here."}</p></section>
+  <div class="profile-side">${account}${rankPanel(rating)}</div></div>
+  <section class="profile-history"><h2>Mode Record</h2><table><thead><tr><th>MODE</th><th>PLAYED</th><th>W / L</th><th>WIN RATE</th><th>BEST DRAW</th></tr></thead><tbody>${rows}</tbody></table></section>`);
 }
 
 
@@ -281,7 +334,7 @@ function wordChoiceButtons() {
 }
 function gameView() {
   if (multiplayerRoom?.status === "playing" && multiplayerRoom.roundState.round) return multiplayerGameView();
-  if (mode === "arena-skirmish") return layout(arenaView());
+  if (mode === "arena-skirmish") { if (!arenaModule) { void loadArena(); return layout(`<section class="arena-loading"><div class="series-stage-mark">IY</div><p class="eyebrow">IRON YARD</p><h1>Loading the yard…</h1><p>Hauling in the maps and iron. This happens once; after that it plays offline.</p></section>`); } return layout(arenaModule.arenaView()); }
   if (mode === "showdown-series" && (seriesPlayerWins === 3 || seriesOpponentWins === 3)) return seriesChampionView(seriesPlayerWins === 3);
   if (mode === "showdown-series" && seriesPresentation) return showdownPresentationView();
   if (round.mode === "rock-paper-scissors") return rpsView(round.playerChoice, round.opponentChoice, round.result, `ROCK PAPER SCISSORS · ${aiDifficulty.toUpperCase()}`, [seriesPlayerWins, seriesOpponentWins], round.decisionEndsAt, round.number, seriesPlayerWins === 3 || seriesOpponentWins === 3);
@@ -420,15 +473,18 @@ function resultPanel() {
   const returnAction = shared ? `<button id="result-return" class="outline">RETURN TO LOBBY</button>` : `<button id="result-return" class="outline">CHANGE MODE</button>`;
   const announcement = series ? outcome === "tie" ? "ROUND TIED" : outcome === "win" ? "ROUND WON" : "ROUND LOST" : outcome === "win" ? "VICTORY" : outcome === "false-start" ? "FALSE START" : outcome === "loss" ? "DEFEAT" : "DRAW";
   const fmt = (value: number | undefined) => value === undefined ? "--" : `${value}${timed ? " MS" : ""}`;
-  return `<section class="result-panel" data-outcome="${outcome}"><div class="result-head"><p class="eyebrow">${activeMode.replaceAll("-", " ").toUpperCase()}</p><h2>${announcement}</h2></div><div class="result-metrics"><span>YOU <b>${outcome === "false-start" && !shared ? "EARLY" : !shared && timed && mineScore === undefined ? "NO SHOT" : fmt(mineScore)}</b></span><span>RIVAL <b>${fmt(rivalScore)}</b></span><span>STREAK <b>${profile.winStreak}</b></span></div><div class="duel-actions">${next}${returnAction}</div><p class="key-hint">${hint("ENTER OR SPACE · ESC TO CHANGE MODE", "", `${glyph("a")} ${series ? "NEXT" : "REMATCH"} · ${glyph("b")} CHANGE MODE`)}</p></section>`;
+  const dailyBlock = dailyShare && !shared ? `<div class="daily-share-box"><pre class="share-preview">${escapeHtml(dailyShare)}</pre><button id="daily-share" class="primary">SHARE DAILY</button></div>` : "";
+  const scoreShare = !shared && !dailyShare && outcome === "win" ? `<button id="score-share" class="outline">SHARE</button>` : "";
+  return `${dailyBlock}<section class="result-panel" data-outcome="${outcome}"><div class="result-head"><p class="eyebrow">${activeMode.replaceAll("-", " ").toUpperCase()}</p><h2>${announcement}</h2></div><div class="result-metrics"><span>YOU <b>${outcome === "false-start" && !shared ? "EARLY" : !shared && timed && mineScore === undefined ? "NO SHOT" : fmt(mineScore)}</b></span><span>RIVAL <b>${fmt(rivalScore)}</b></span><span>STREAK <b>${profile.winStreak}</b></span></div><div class="duel-actions">${next}${returnAction}${scoreShare}</div><p class="key-hint">${hint("ENTER OR SPACE · ESC TO CHANGE MODE", "", `${glyph("a")} ${series ? "NEXT" : "REMATCH"} · ${glyph("b")} CHANGE MODE`)}</p></section>`;
 }
 let lastRenderedPage: Page | undefined;
 function render() {
+  countSeriesWin();
   const focusKey = lastRenderedPage === page ? currentFocusKey() : undefined;
   const hadResultPanel = Boolean(root.querySelector(".result-panel"));
   lastRenderedPage = page;
   const wordValue = root.querySelector<HTMLInputElement>("#word-input")?.value;
-  root.innerHTML = page === "home" ? homeView() : page === "mode-select" ? modeSelectView() : page === "game" ? gameView() : page === "multiplayer" ? multiplayerView() : page === "profile" ? profileView() : howToView();
+  root.innerHTML = page === "home" ? homeView() : page === "mode-select" ? modeSelectView() : page === "game" ? gameView() : page === "multiplayer" ? multiplayerView() : page === "profile" ? profileView() : page === "leaderboard" ? layout(leaderboardBody(boardState())) : page === "daily" ? dailyView() : page === "stats" ? layout(statsBody(siteStats)) : howToView();
   if (page === "multiplayer") root.querySelector(".authority-note")?.insertAdjacentHTML("afterend", `<section class="private-room arena-card"><p class="eyebrow">IRON YARD</p><h2>FPS 1V1 & QUICK GAME</h2><p>${import.meta.env.VITE_ARENA_SERVER_URL ? "Choose a map for a private room or search for the next available FPS rival." : "Iron Yard needs the separately deployed WebSocket server before private 1v1 rooms can connect."}</p><button id="enter-arena-multiplayer" class="primary">OPEN IRON YARD</button></section>`);
   if (page === "game" && (mode === "showdown-series" || multiplayerRoom?.mode === "showdown-series")) {
     const shared = multiplayerRoom?.roundState.round;
@@ -476,7 +532,7 @@ function render() {
   root.querySelector("#next-round")?.addEventListener("click", () => void startMultiplayerRound());
   root.querySelector("#result-next")?.addEventListener("click", () => void startMultiplayerRound());
   // Guard against the shot that ended the round also firing the freshly focused REMATCH button.
-  root.querySelector("#result-rematch")?.addEventListener("click", () => { if (performance.now() - resultShownAt < 450) return; if (mode === "showdown-series") startSeriesRound(); else beginRound(); });
+  root.querySelector("#result-rematch")?.addEventListener("click", () => { if (performance.now() - resultShownAt < 450) return; dailyActive = false; dailyShare = undefined; if (mode === "showdown-series") startSeriesRound(); else beginRound(); });
   root.querySelector("#series-begin")?.addEventListener("click", startSeriesRound);
   root.querySelector("#series-rematch")?.addEventListener("click", () => multiplayerRoom?.status === "playing" ? void rematchMultiplayerSeries() : rematchSeries());
   root.querySelector("#series-return")?.addEventListener("click", () => multiplayerRoom?.status === "playing" ? void leaveRoom() : nav("mode-select"));
@@ -485,7 +541,7 @@ function render() {
   root.querySelector("#enter-arena-multiplayer")?.addEventListener("click", () => { mode = "arena-skirmish"; nav("game"); });
   root.querySelector("#cancel-search")?.addEventListener("click", () => void cancelQuickMatch());
   root.querySelectorAll<HTMLButtonElement>("[data-queue]").forEach(button => button.addEventListener("click", () => { queueKind = button.dataset.queue as "casual" | "ranked"; render(); }));
-  root.querySelector<HTMLFormElement>("#profile-form")?.addEventListener("submit", event => { event.preventDefault(); const input = root.querySelector<HTMLInputElement>("#display-name"); profile.displayName = input?.value.trim().replace(/\s+/g, " ").slice(0, 24) || "Unnamed Drifter"; saveProfile(); render(); });
+  root.querySelector<HTMLFormElement>("#profile-form")?.addEventListener("submit", event => { event.preventDefault(); const input = root.querySelector<HTMLInputElement>("#display-name"); profile.displayName = input?.value.trim().replace(/\s+/g, " ").slice(0, 24) || "Unnamed Drifter"; saveProfile(); void saveCloudProfile(profile.displayName, cloud.profile()?.avatar_color ?? avatarColor); render(); });
   root.querySelector("#fullscreen-toggle")?.addEventListener("click", toggleFullscreen);
   root.querySelector("#home-iron-yard")?.addEventListener("click", () => { mode = "arena-skirmish"; nav("game"); });
   root.querySelector(".stage")?.addEventListener("click", event => {
@@ -497,11 +553,13 @@ function render() {
   root.querySelector("#arena-return")?.addEventListener("click", () => nav("mode-select"));
   const canvas = root.querySelector<HTMLCanvasElement>("#trail-canvas");
   if (canvas) setupTrailCanvas(canvas);
-  if (page === "game" && mode === "arena-skirmish") mountArena(result => {
+  bindSiteControls();
+  if (page === "game" && mode === "arena-skirmish" && arenaModule) arenaModule.mountArena(result => {
     recordResult("arena-skirmish", result.won ? "win" : "loss");
     const note = root.querySelector<HTMLElement>(".arena-local-note");
     if (note) note.textContent = `${result.won ? "Victory" : "Defeat"}: ${result.accuracy}% accuracy, ${result.eliminations} elimination.`;
   });
+  updateClipButton();
   restoreFocus(focusKey, wordValue);
   if ((round.mode === "word-duel" && round.phase === "word") || (multiplayerRoom?.status === "playing" && multiplayerRoom.mode === "word-duel" && multiplayerSignal?.roundId === multiplayerRoom.roundState.round?.id)) window.setTimeout(() => root.querySelector<HTMLInputElement>("#word-input")?.focus(), 0);
 }
@@ -960,7 +1018,7 @@ function beginRound() {
     // A three-second on-screen countdown before the first wave.
     const startAt = Date.now() + 3_000;
     bottleScoreTotal = 0; bottleHitIds = new Set(); lastBottleCount = 0; crosshair = { x: -1, y: -1 };
-    round = { number: round.number + 1, mode: "bottle-shot", phase: "playing", targetSeed: crypto.getRandomValues(new Uint32Array(1))[0]!, startAt, endAt: startAt + bottleRoundMs, playerScore: 0 };
+    round = { number: round.number + 1, mode: "bottle-shot", phase: "playing", targetSeed: dailyActive ? dailySeed() : crypto.getRandomValues(new Uint32Array(1))[0]!, startAt, endAt: startAt + bottleRoundMs, playerScore: 0 };
     const refresh = () => {
       if (round.mode !== "bottle-shot" || round.phase !== "playing") return;
       if (Date.now() >= round.endAt!) { finishBottleRound(); return; }
@@ -972,11 +1030,12 @@ function beginRound() {
     return;
   }
   if (selectedMode === "trail-trace") {
-    round = { number: round.number + 1, mode: "trail-trace", phase: "tracing", pathSeed: crypto.getRandomValues(new Uint32Array(1))[0]! };
+    round = { number: round.number + 1, mode: "trail-trace", phase: "tracing", pathSeed: dailyActive ? dailySeed() : crypto.getRandomValues(new Uint32Array(1))[0]! };
     render();
     return;
   }
-  const timing = selectedMode === "ghost-challenge" ? { waitMs: randomBetween(settings.minWaitMs, settings.maxWaitMs), opponentReactionMs: stats.best ?? ghostStarterTargetMs } : createRoundTiming(aiDifficulty);
+  const dailyRng = dailyActive && selectedMode === "original-quick-draw" ? mulberry32(dailySeed()) : undefined;
+  const timing = dailyRng ? { waitMs: seededBetween(dailyRng, settings.minWaitMs, settings.maxWaitMs), opponentReactionMs: seededBetween(dailyRng, 240, 330) } : selectedMode === "ghost-challenge" ? { waitMs: randomBetween(settings.minWaitMs, settings.maxWaitMs), opponentReactionMs: stats.best ?? ghostStarterTargetMs } : createRoundTiming(aiDifficulty);
   round = selectedMode === "word-duel"
     ? { number: round.number + 1, mode: "word-duel", phase: "waiting", opponentReactionMs: timing.opponentReactionMs }
     : selectedMode === "ghost-challenge"
@@ -1039,7 +1098,7 @@ function chooseRps(choice: RpsChoice) {
 }
 function finishRps(result: DuelResult) {
   clearTimers();
-  if (result.outcome === "win") { recordResult("rock-paper-scissors", "win"); seriesPlayerWins++; } else if (result.outcome === "loss") { recordResult("rock-paper-scissors", "loss"); seriesOpponentWins++; }
+  if (result.outcome === "win") { recordResult("rock-paper-scissors", "win"); seriesPlayerWins++; rpsStreak++; void submitScore("rps-streak", rpsStreak); } else if (result.outcome === "loss") { recordResult("rock-paper-scissors", "loss"); seriesOpponentWins++; rpsStreak = 0; }
   round = { ...round, phase: "result", result } as Round;
   playSound(result.outcome === "win" ? "win" : result.outcome === "loss" ? "loss" : "click"); render();
 }
@@ -1055,6 +1114,8 @@ function finishTrail(result: { score: number; progress: number; accuracy: number
   const opponentScore = aiTrailScore(aiDifficulty);
   const won = result.score >= opponentScore;
   recordResult(round.mode, won ? "win" : "loss");
+  void submitScore("trail-trace", result.accuracy);
+  if (dailyActive) completeDaily("trail-trace", result.score);
   if (mode === "showdown-series") { if (won) seriesPlayerWins++; else seriesOpponentWins++; }
   saveStats();
   round = { ...round, phase: "result", playerScore: result.score, playerProgress: result.progress, playerAccuracy: result.accuracy, result: { outcome: won ? "win" : "loss", opponentReactionMs: opponentScore, message: won ? "Your line held closer through the badlands." : "Ash held the steadier line." } } as Round;
@@ -1066,6 +1127,8 @@ function finishBottleRound() {
   const opponentScore = aiBottleScore(aiDifficulty);
   const won = bottleScoreTotal >= opponentScore;
   recordResult("bottle-shot", won ? "win" : "loss");
+  void submitScore("bottle-shot", bottleScoreTotal);
+  if (dailyActive) completeDaily("bottle-shot", bottleScoreTotal);
   if (mode === "showdown-series") { if (won) seriesPlayerWins++; else seriesOpponentWins++; }
   saveStats();
   round = { ...round, phase: "result", playerScore: bottleScoreTotal, result: { outcome: won ? "win" : "loss", opponentReactionMs: opponentScore, message: won ? "You cleared the range." : "Ash cleared more bottles." } };
@@ -1101,6 +1164,8 @@ function finish(result: DuelResult) {
   clearTimers();
   recordResult(round.mode, result.outcome === "win" ? "win" : "loss", result.outcome === "win" ? result.reactionMs : undefined);
   if (mode === "showdown-series") { if (result.outcome === "win") seriesPlayerWins++; else seriesOpponentWins++; }
+  if (result.outcome === "win" && result.reactionMs) void submitScore(round.mode === "ghost-challenge" ? "ghost" : round.mode === "word-duel" ? "word-duel" : "quick-draw", result.reactionMs);
+  if (dailyActive && round.mode === "original-quick-draw") completeDaily("original-quick-draw", result.outcome === "false-start" ? 0 : result.reactionMs ?? 0);
   saveStats();
   round = { ...round, phase: "result", result } as Round;
   playSound(result.outcome === "win" ? "win" : result.outcome === "false-start" ? "negative" : "loss");
@@ -1359,4 +1424,158 @@ root.addEventListener("click", event => {
 document.addEventListener("keydown", event => { if (event.code === "Escape" && page !== "game" && page !== "home" && document.activeElement?.tagName !== "INPUT") goBack(); });
 mobileViewport.addEventListener("change", () => { if (page === "game") render(); });
 document.addEventListener("fullscreenchange", updateFullscreenToggle);
+
+// ---------- Site features: daily, leaderboards, accounts, install, clips, Iron Yard events ----------
+function dailyCountdown() {
+  const now = new Date(); const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  const minutes = Math.max(0, Math.floor((next - now.getTime()) / 60_000));
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+function dailyView() {
+  const record = todaysRecord();
+  return layout(dailyBody({ number: dailyNumber(), mode: dailyMode(), record, signedIn: Boolean(cloud.user()), notice: dailyNotice, shareText: record ? shareText(record) : undefined, countdown: dailyCountdown() }));
+}
+function startDaily(counted: boolean) {
+  // Practice replays the same seeded pattern but never records or posts.
+  dailyShare = undefined; dailyNotice = "";
+  mode = dailyMode(); aiDifficulty = "normal";
+  nav("game");
+  dailyActive = true; dailyPractice = !counted;
+  beginRound();
+}
+let dailyPractice = false;
+function completeDaily(gameMode: DailyMode, value: number) {
+  dailyActive = false;
+  if (dailyPractice) { dailyPractice = false; return; }
+  if (todaysRecord()) return;
+  const record: DailyRecord = { day: new Date().toISOString().slice(0, 10), mode: gameMode, value, number: dailyNumber() };
+  saveDailyRecord(record);
+  dailyShare = shareText(record);
+  if (value > 0 || gameMode !== "original-quick-draw") void submitDaily(boardModeFor[gameMode], value).then(status => { dailyNotice = status === "ok" ? "Posted to today's board." : status === "already_played" ? "Your first run today was already posted." : status === "guest" ? "Sign in to post daily results to the board." : ""; });
+}
+function boardState(): BoardState { return { ...board, signedIn: Boolean(cloud.user()), dailyMode: dailyMode() }; }
+async function loadBoard() {
+  board = { ...board, status: "loading", rows: [] };
+  const wanted = { ...board };
+  const result = await fetchBoard(wanted.mode, wanted.mode === "daily" ? "daily" : wanted.period);
+  if (!cloud.configured()) result.status = "missing";
+  if (board.mode !== wanted.mode || board.period !== wanted.period) return;
+  board = { ...board, rows: result.rows, status: result.status };
+  if (page === "leaderboard") render();
+}
+async function shareScore() {
+  const name = modeInfo.find(item => item.id === round.mode)?.name ?? "High Noon";
+  const value = round.mode === "trail-trace" || round.mode === "bottle-shot" ? `${round.playerScore ?? 0} pts` : round.result?.reactionMs ? `${round.result.reactionMs} ms` : "a win";
+  const status = await shareOrCopy(`I just won ${name} in ${value} on High Noon Showdown 🤠 Can you beat it?`, "https://gobbagoosh.com/");
+  const button = root.querySelector<HTMLButtonElement>("#score-share"); if (button && status === "copied") button.textContent = "COPIED";
+}
+function bindSiteControls() {
+  root.querySelectorAll<HTMLElement>("[data-board-mode]").forEach(button => button.addEventListener("click", () => { board.mode = button.dataset.boardMode as BoardMode | "daily"; render(); void loadBoard(); }));
+  root.querySelectorAll<HTMLElement>("[data-board-period]").forEach(button => button.addEventListener("click", () => { board.period = button.dataset.boardPeriod as "all" | "week"; render(); void loadBoard(); }));
+  root.querySelectorAll<HTMLElement>("[data-board-jump]").forEach(button => button.addEventListener("click", () => { board.mode = "daily"; void loadBoard(); }, { capture: true }));
+  root.querySelector("#daily-play")?.addEventListener("click", () => startDaily(true));
+  root.querySelector("#daily-practice")?.addEventListener("click", () => startDaily(false));
+  root.querySelector("#daily-share")?.addEventListener("click", async () => {
+    const text = dailyShare ?? (todaysRecord() ? shareText(todaysRecord()!) : "");
+    const status = await shareOrCopy(text);
+    const button = root.querySelector<HTMLButtonElement>("#daily-share"); if (button && status === "copied") button.textContent = "COPIED TO CLIPBOARD";
+  });
+  root.querySelector("#score-share")?.addEventListener("click", () => void shareScore());
+  root.querySelector("#install-app")?.addEventListener("click", async () => {
+    if (installState() === "ios") { iosHintShown = !iosHintShown; render(); return; }
+    await promptInstall(); render();
+  });
+  root.querySelector<HTMLFormElement>("#magic-form")?.addEventListener("submit", event => {
+    event.preventDefault();
+    const email = root.querySelector<HTMLInputElement>("#magic-email")?.value.trim() ?? "";
+    void accountAction(async () => { await sendMagicLink(email); accountNotice = `Magic link sent to ${email}. Open it on this device to sign in.`; });
+  });
+  root.querySelector("#google-sign-in")?.addEventListener("click", () => void accountAction(signInWithGoogle));
+  root.querySelector("#sign-out")?.addEventListener("click", () => void accountAction(async () => { await signOut(); accountNotice = "Signed out. Your record stays on this device."; }));
+  root.querySelectorAll<HTMLElement>("[data-avatar-color]").forEach(button => button.addEventListener("click", () => {
+    avatarColor = button.dataset.avatarColor!; try { localStorage.setItem("high-noon-avatar", avatarColor); } catch { /* optional */ }
+    void saveCloudProfile(profile.displayName, avatarColor); render();
+  }));
+}
+async function accountAction(action: () => Promise<void>) {
+  accountBusy = true; accountNotice = ""; render();
+  try { await action(); } catch (error) { accountNotice = error instanceof Error ? error.message : "Something went wrong."; }
+  finally { accountBusy = false; if (page === "profile") render(); }
+}
+
+// Clips: Iron Yard and Trail Trace record their canvas; DOM duels record the tab (browser asks first).
+let clipBlob: Blob | null = null;
+let clipTicker: number | undefined;
+function clipCanvas() { return document.querySelector<HTMLCanvasElement>("#iy .iy-canvas canvas") ?? document.querySelector<HTMLCanvasElement>("#trail-canvas"); }
+function clipDock() {
+  let dock = document.querySelector<HTMLElement>("#clip-dock");
+  if (!dock) { dock = document.createElement("div"); dock.id = "clip-dock"; dock.className = "clip-dock"; document.body.append(dock); }
+  return dock;
+}
+function updateClipButton() {
+  const dock = clipDock();
+  const canvas = clipCanvas();
+  const available = page === "game" && (canvas ? clips.clipsSupported() : clips.tabCaptureSupported());
+  if (!available && !clipBlob && !clips.isRecording()) { dock.hidden = true; dock.innerHTML = ""; return; }
+  dock.hidden = false;
+  if (clipBlob) {
+    dock.innerHTML = `<span class="clip-label">CLIP READY · ${(clipBlob.size / 1_048_576).toFixed(1)} MB</span><button class="clip-btn" data-clip="download">DOWNLOAD</button><button class="clip-btn" data-clip="share">SHARE</button><button class="clip-btn ghost" data-clip="discard" aria-label="Discard clip">✕</button>`;
+  } else if (clips.isRecording()) {
+    dock.innerHTML = `<button class="clip-btn rec" data-clip="stop"><i></i>STOP · ${Math.floor(clips.recordingMs() / 1000)}s / 30s</button>`;
+  } else dock.innerHTML = `<button class="clip-btn" data-clip="start" title="Record up to 30 seconds (hotkey C)"><i></i>SAVE CLIP</button>`;
+  dock.querySelectorAll<HTMLButtonElement>("[data-clip]").forEach(button => button.onclick = event => { event.stopPropagation(); void clipAction(button.dataset.clip!); });
+}
+async function clipAction(action: string) {
+  if (action === "start") {
+    const canvas = clipCanvas();
+    const ok = canvas ? clips.start(canvas) : await clips.startTab();
+    if (ok) { window.clearInterval(clipTicker); clipTicker = window.setInterval(() => { if (!clips.isRecording()) window.clearInterval(clipTicker); updateClipButton(); }, 1000); }
+  } else if (action === "stop") await stopClip(true);
+  else if (action === "download" && clipBlob) clips.download(clipBlob);
+  else if (action === "share" && clipBlob) await clips.share(clipBlob);
+  else if (action === "discard") clipBlob = null;
+  updateClipButton();
+}
+async function stopClip(keep: boolean) {
+  if (!clips.isRecording()) return;
+  const blob = await clips.stop();
+  window.clearInterval(clipTicker);
+  if (keep) clipBlob = blob;
+  updateClipButton();
+}
+window.addEventListener("hn:clip-ready", event => { const blob = (event as CustomEvent<Blob | null>).detail; if (blob && !clipBlob) { clipBlob = blob; updateClipButton(); } });
+document.addEventListener("keydown", event => {
+  if (event.code !== "KeyC" || event.repeat || page !== "game" || document.activeElement?.tagName === "INPUT" || !event.altKey) return;
+  void clipAction(clips.isRecording() ? "stop" : "start");
+});
+
+type MatchEnd = { mode: "bomb" | "deathmatch" | "armsrace" | "trainer"; map: string; won: boolean | null; kills: number; deaths: number; score: number; ranked: boolean; botSkill?: string; trainer?: { hits: number; shots: number; avgReactionMs: number; bestReactionMs: number } };
+window.addEventListener("iy:match-end", event => {
+  const detail = (event as CustomEvent<MatchEnd>).detail;
+  if (!detail) return;
+  trackGameStart(`ironyard-${detail.mode}`);
+  if (detail.mode === "trainer") { if (Number.isFinite(detail.score)) void submitScore("aim-trainer", detail.score); return; }
+  if (!detail.ranked) return;
+  const result: 0 | 0.5 | 1 = detail.won === null ? .5 : detail.won ? 1 : 0;
+  const local = readLocalRating();
+  const bot = botRatingFor(detail.botSkill);
+  const rating = cloud.user() ? cloud.rating().rating : local.rating;
+  const next = nextRating(rating, bot, result);
+  void recordRanked(result, bot, { rating: next, peak: Math.max(local.peak, next), games: local.games + 1, wins: local.wins + (result === 1 ? 1 : 0), losses: local.losses + (result === 0 ? 1 : 0) });
+});
+window.addEventListener("iy:skins-changed", () => schedulePush());
+window.addEventListener("hn:cloud-restored", () => { stats = readStats(); profile = readProfile(); updateTitleAndBadges(); if (page !== "game") render(); });
+cloud.onChange(() => { if (page === "profile" || page === "leaderboard" || page === "daily" || page === "home") render(); });
+onInstallChange(() => { if (page === "home") render(); });
+void isIos;
+void initCloud().catch(() => undefined);
+const initialHash = location.hash.replace("#", "");
+if (initialHash === "profile" || initialHash === "leaderboard" || initialHash === "daily" || initialHash === "stats") nav(initialHash);
+else trackVisit("/");
+window.addEventListener("hashchange", () => {
+  const target = location.hash.replace("#", "");
+  if ((target === "profile" || target === "leaderboard" || target === "daily" || target === "stats") && page !== target && multiplayerRoom?.status !== "playing") nav(target);
+});
 render();
+// invite links (?iy=ABCD) go straight into Iron Yard, where the lobby picks the code up
+if (/^[A-Za-z]{4}$/.test(new URLSearchParams(location.search).get("iy") ?? "")) { mode = "arena-skirmish"; nav("game"); }
