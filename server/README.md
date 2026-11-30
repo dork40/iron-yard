@@ -39,3 +39,15 @@ There is no public FFA, party system, challenge system, public server browser, r
 ## TURN Credential API
 
 `GET /v1/turn-credentials` is browser-origin restricted, rate-limited, and sends `Cache-Control: no-store`. It requires `Authorization: Bearer <ticket>`. The ticket is `base64url(JSON payload).base64url(HMAC-SHA256(payload, TURN_TICKET_SECRET))`, with non-empty `sub` and an integer `exp` no more than 15 minutes ahead. A trusted identity service must issue it. Successful responses contain coturn REST shared-secret credentials; never put TURN secrets or long-lived tickets in `VITE_` variables.
+
+## Iron Yard online (`/v1/iy`)
+
+Rooms for the CS-style Iron Yard game: bomb defusal 2v2 / 5v5 and team deathmatch, up to 10 humans, bots fill empty slots.
+The server runs the real game modules (movement, combat, bots, round/economy rules) copied from `../src/game` by
+`scripts/copy-shared.mjs` at build time into `src/shared/` (committed, so a server-only Docker context still builds).
+
+- Protocol types: `src/shared/net-protocol.ts` (source of truth `src/game/net-protocol.ts`). JSON messages, 2 KiB max, 120 msgs/s per socket, zod-validated.
+- Flow: `hello` → `create {mode, size, map}` or `join {code}` (4 letters) → host `start` → 60 Hz simulation, 20 Hz `snap` with events.
+- Clients send predicted position + aim (`in`, ~30 Hz), `shot`, `buy`, `reload`, `nade`. The server validates movement (speed/walls/bounds, sends `fix`), resolves every shot and grenade, and runs buy/plant/defuse/economy. Leavers are replaced by bots; the room returns to its lobby 15 s after the match ends.
+- Env: `ALLOWED_ORIGINS` (exact origins, enforced on the WebSocket upgrade), optional `IY_MAX_ROOMS` (default 40). `IY_DEV_TELEPORT=1` is QA-only (ignored when `NODE_ENV=production`).
+- Frontend: `VITE_ARENA_SERVER_URL=https://<service>.onrender.com` (wss + `/v1/iy` is derived).

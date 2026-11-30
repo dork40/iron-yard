@@ -14,6 +14,8 @@ import { loadSettings, saveSettings, graphicsPresets, type FpsSettings } from ".
 import * as sfx from "./sfx";
 import { buyMenu, gear, inaccuracy, isWeapon, weapons, WeaponState, type Gear, type Team, type WeaponId } from "./weapons";
 import { buildWorld, preload, type World } from "./world";
+import { NetIy, type OnlineStart } from "./net-iy";
+import { createModes, modesMenuMarkup } from "./modes"; // [modes] deathmatch / arms race / trainer / killcam / skins
 
 type ArenaResult = { won: boolean; accuracy: number; eliminations: number };
 type Options = { map: ArenaMapId; side: Team; skill: BotSkill; teamSize: 1 | 2 | 3 | 5; length: MatchLength };
@@ -33,8 +35,9 @@ export function arenaView() {
   <div class="iy-menu" id="iy-menu">
     <div class="iy-menu-card">
       <div class="iy-brand"><span class="iy-mark">IY</span><div><h1>IRON YARD</h1><p>5v5 bomb defusal · tactical FPS</p></div></div>
-      <label class="iy-label">MAP</label>
-      <div class="iy-maps">${arenaMapIds.map(id => `<button class="iy-map${id === o.map ? " on" : ""}" data-map="${id}"><b>${maps[id].name}</b><span>${maps[id].description}</span></button>`).join("")}</div>
+      ${modesMenuMarkup()}
+      <label class="iy-label iy-map-label">MAP</label>
+      <div class="iy-maps">${arenaMapIds.filter(id => id !== "aim-range").map(id => `<button class="iy-map${id === o.map ? " on" : ""}" data-map="${id}"><b>${maps[id].name}</b><span>${maps[id].description}</span></button>`).join("")}</div>
       <div class="iy-grid">
         <div><label class="iy-label">YOUR SIDE</label>${opt("side", [["attack", "Attackers"], ["defend", "Defenders"]], o.side)}</div>
         <div><label class="iy-label">TEAM SIZE</label>${opt("teamSize", [["1", "1v1"], ["2", "2v2"], ["3", "3v3"], ["5", "5v5"]], String(o.teamSize))}</div>
@@ -122,10 +125,16 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const smokes: { pos: THREE.Vector3; until: number; group: THREE.Group }[] = [];
   const stepAt = new Map<number, number>();
   const keys = new Set<string>();
+  // [modes] game modes, killcam, skins inventory, pad menu navigation (modes.ts)
+  const modes = createModes({ root, scene, camera, chars, vm, pad, touch: touchDevice,
+    actors: () => actors, brains: () => brains, me: () => me, player: () => player, world: () => world!, nav: () => nav!, match: () => match, getBoxes: () => boxes,
+    playing: () => playing && !ended, skill: () => opts.skill, equip, center, kill: (k, v, w, h) => onKill(k, v, w, h),
+    end: () => { ended = true; playing = false; document.exitPointerLock?.(); }, quit: () => quit(), restart: () => startMatch(), lockPointer: () => lockPointer() });
 
   // ── setup a match ──
-  const startMatch = () => {
-    opts = loadOptions();
+  const startMatch = (online?: OnlineStart) => {
+    opts = online ? { ...loadOptions(), map: online.map as ArenaMapId } : loadOptions();
+    opts = modes.adjustOptions(opts, Boolean(online)); // [modes]
     world?.dispose(); fx.clear();
     actors.forEach(a => chars.remove(a.id));
     world = buildWorld(scene, opts.map, settings.graphics.quality); boxes = world.boxes;
@@ -134,16 +143,17 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     const b = world.bounds; nav = new NavGrid(b.minX, b.minZ, b.maxX, b.maxZ, boxes);
     actors = []; brains = [];
     const getBoxes = () => boxes;
-    me = makeActor(0, "You", opts.side, false, getBoxes); actors.push(me);
+    if (online) { for (const r of online.roster) actors.push(makeActor(r.id, r.name, r.team, r.bot, getBoxes)); me = actors.find(a => a.id === online.you) ?? actors[0]; } else { // online: the server runs bots + rules
+    me = makeActor(0, "You", opts.side, false, getBoxes); actors.push(me); }
     player = new FpsPlayer(camera, getBoxes); player.body = me.body;
     let id = 1; const names = [...NAMES].sort(() => Math.random() - .5);
-    for (const team of ["attack", "defend"] as Team[]) {
+    for (const team of (online || modes.populate() ? [] : ["attack", "defend"]) as Team[]) { // [modes] custom rosters
       const n = team === opts.side ? opts.teamSize - 1 : opts.teamSize;
       for (let i = 0; i < n; i++) { const a = makeActor(id++, names[id % names.length], team, true, getBoxes); actors.push(a); brains.push(makeBrain(a, opts.skill, 1000 + id * 7919)); }
     }
     match = new Match(opts.length, onMatchEvent);
     shots = hits = kills = 0; ended = false;
-    match.startRound(performance.now(), actors); spawnAll();
+    match.startRound(performance.now(), actors); spawnAll(); if (!online) modes.afterStart(performance.now()); // [modes]
     show("hud"); playing = true; paused = false; lockPointer();
   };
   const spawnAll = () => {
@@ -181,9 +191,10 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   }
   function buy(a: Actor, item: WeaponId | Gear, quiet = false): boolean {
     const deny = () => { if (!quiet) sfx.ui("deny"); return false; };
+    if (net.active && a === me) net.buy(item);
     if (isWeapon(item)) {
       const spec = weapons[item];
-      if (spec.team && spec.team !== a.team) return deny();
+      if (spec.team && spec.team !== a.team && !modes.freeBuy) return deny(); // [modes] deathmatch: every gun
       if (a.money < spec.price || (spec.slot === "primary" ? a.primary === item : a.secondary === item)) return deny();
       a.money -= spec.price; delete a.ammo[item];
       if (spec.slot === "primary") a.primary = item; else a.secondary = item;
@@ -214,9 +225,11 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       const dir = aimDir(yaw + Math.cos(th) * r, pitch + Math.sin(th) * r, tmpD.clone());
       if (smokes.some(s => smokeBlocks(origin, dir, s.pos))) { /* bullets go through smoke, vision doesn't */ }
       const res = traceShot(a, origin, dir, spec, actors, boxes, false);
+      if (modes.onShot(a, origin, dir, res, now)) anyHit = true; // [modes] trainer targets + killcam tracers
       const muzzle = a === me ? origin.clone().add(new THREE.Vector3(.12, -.1, 0).applyEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"))) : origin;
       if (spec.slot !== "melee" && (p === 0 || Math.random() < .3)) fx.tracer(muzzle, res.end, now);
-      if (res.victim) {
+      if (res.victim && net.active) fx.impact(res.end, undefined, now, true); // online: the server resolves damage
+      else if (res.victim) {
         const dead = applyDamage(res.victim, a, res.damage, res.armorDamage, now);
         fx.impact(res.end, undefined, now, true); anyHit = true; head ||= res.group === "head";
         if (res.victim === me) onHurt(a, res.damage);
@@ -226,6 +239,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
         const n = surfaceNormal(res.end, dir); fx.impact(res.end, n, now);
       }
     }
+    if (net.active && a === me) net.shot(yaw, pitch);
     // sound + noise for bots to hear
     const where = a === me ? undefined : soundAt(a.body.pos);
     sfx.gunshot(spec.slot === "melee" ? "knife" : spec.id === "awp" || spec.id === "ssg" ? "sniper" : spec.id === "nova" ? "shotgun" : spec.id === "ranger50" ? "deagle" : spec.sound, where);
@@ -240,6 +254,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     return true;
   }
   function reload(a: Actor) {
+    if (net.active && a === me) net.reload();
     const r = a.weapon.reload(() => { if (a === me) sfx.reloadSound("in"); });
     if (r === "started" && a === me) { sfx.reloadSound("out"); scopeLevel = 0; }
   }
@@ -271,6 +286,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     row.innerHTML = `<span class="t-${killer.team}">${esc(killer.name)}</span><em>${esc(weapons[weapon].name)}${head ? " ✛" : ""}</em><span class="t-${victim.team}">${esc(victim.name)}</span>`;
     feed.prepend(row); setTimeout(() => row.remove(), 6000); while (feed.children.length > 6) feed.lastChild?.remove();
     if (victim === me) { specTarget = 0; scopeLevel = 0; center(`KILLED BY ${killer.name.toUpperCase()} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`, 3000); }
+    modes.onKill(killer, victim, weapon, head, performance.now()); // [modes]
   }
   const hitEl = $("iy-hit");
   function hitMarker(head: boolean, kill: boolean) {
@@ -302,12 +318,13 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     }
     if (e.type === "round-end") {
       const youWon = e.winner === me.team, why = { elimination: "ENEMIES ELIMINATED", bomb: "THE BOMB EXPLODED", defuse: "THE BOMB WAS DEFUSED", time: "TIME RAN OUT" }[e.reason];
-      banner(`${e.winner === "attack" ? "ATTACKERS" : "DEFENDERS"} WIN`, why, youWon); sfx.ui("round");
+      banner(`${e.winner === "attack" ? "ATTACKERS" : "DEFENDERS"} WIN`, why, youWon); sfx.ui("round"); modes.onRoundEnd(); // [modes] replay button
     }
     if (e.type === "swap") center("HALF TIME — SWITCHING SIDES", 4000);
     if (e.type === "match-over") {
       ended = true; const won = e.winner === me.team;
-      setTimeout(() => { showBoard(true, won); onComplete({ won, accuracy: shots ? hits / shots : 0, eliminations: kills }); }, 2500);
+      const note = modes.onMatchOver(won); // [modes] stats event + crates
+      setTimeout(() => { showBoard(true, won); if (note) $("iy-board").querySelector(".iy-board-card > p")?.insertAdjacentHTML("afterend", note); onComplete({ won, accuracy: shots ? hits / shots : 0, eliminations: kills }); }, 2500);
     }
   }
   function ps0() { return pad.state.connected ? "PRESS VIEW" : "PRESS B"; }
@@ -331,6 +348,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // ── grenades ──
   function throwNade(a: Actor, kind: "he" | "flash" | "smoke", now: number) {
     if (!(a.nades[kind] ?? 0)) return; a.nades[kind]!--;
+    if (net.active && a === me) net.nade(kind, a.yaw, a.pitch);
     const dir = aimDir(a.yaw, a.pitch + .12), pos = eyeOf(a).addScaledVector(dir, .5);
     const color = kind === "he" ? "#4b5a33" : kind === "flash" ? "#9aa3a8" : "#566b4a";
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .1, 10), new THREE.MeshStandardMaterial({ color, roughness: .5, metalness: .4 }));
@@ -353,12 +371,12 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       scene.remove(n.mesh); nades.splice(i, 1);
       if (n.kind === "he") {
         sfx.explosion(soundAt(n.pos)); fx.impact(n.pos.clone(), undefined, now);
-        for (const a of actors) { if (!a.alive) continue; const d = a.body.pos.clone().setY(a.body.pos.y + 1).distanceTo(n.pos); if (d < 8 && canSee(n.pos, eyeOf(a), boxes)) {
+        for (const a of net.active ? [] : actors) { if (!a.alive) continue; const d = a.body.pos.clone().setY(a.body.pos.y + 1).distanceTo(n.pos); if (d < 8 && canSee(n.pos, eyeOf(a), boxes)) {
           let dmg = 98 * (1 - d / 8); if (a.armor) { dmg *= .5; a.armor = Math.max(0, a.armor - dmg * .5); }
           if (applyDamage(a, n.owner, Math.round(dmg), 0, now)) onKill(n.owner, a, "knife", false); else if (a === me) onHurt(n.owner, dmg);
         } }
       } else if (n.kind === "flash") {
-        for (const a of actors) {
+        for (const a of net.active ? [] : actors) {
           if (!a.alive) continue; const eye = eyeOf(a), to = n.pos.clone().sub(eye), d = to.length(); if (d > 30 || !canSee(eye, n.pos, boxes)) continue;
           const facing = aimDir(a === me ? player.yaw : a.yaw, a === me ? player.pitch : a.pitch).dot(to.normalize());
           const secs = (facing > .3 ? 3.8 : facing > -.2 ? 1.8 : .6) * Math.max(.3, 1 - d / 30);
@@ -457,9 +475,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (!playing) return; paused = v; $("iy-pause").hidden = !v; if (v) { closePanel("iy-buy"); keys.clear(); fireHeld = false; document.exitPointerLock?.(); } else lockPointer();
   }
   function openBuy(auto = false) {
-    if (!match.buyOpen(performance.now()) || !me.alive) { if (!auto) center("BUY TIME IS OVER", 1200); return; }
+    if ((!match.buyOpen(performance.now()) && !modes.freeBuy) || !me.alive) { if (!auto) center("BUY TIME IS OVER", 1200); return; } // [modes] free buy in deathmatch
     const zone = world!.data.buyZones[me.team];
-    if (!(me.body.pos.x > zone[0] - 6 && me.body.pos.x < zone[1] + 6 && me.body.pos.z > zone[2] - 6 && me.body.pos.z < zone[3] + 6)) { if (!auto) center("YOU'RE OUTSIDE THE BUY ZONE", 1200); return; }
+    if (!net.buyAnywhere && !modes.freeBuy && !(me.body.pos.x > zone[0] - 6 && me.body.pos.x < zone[1] + 6 && me.body.pos.z > zone[2] - 6 && me.body.pos.z < zone[3] + 6)) { if (!auto) center("YOU'RE OUTSIDE THE BUY ZONE", 1200); return; }
     renderBuy(); $("iy-buy").hidden = false; document.exitPointerLock?.(); buyFocus = 0; focusBuy();
   }
   let buyFocus = 0;
@@ -468,7 +486,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     panel.innerHTML = `<div class="iy-buy-card"><header><h2>BUY</h2><span class="iy-cash">$${me.money}</span><small>${fmt(Math.max(0, (match.roundStarted + RULES.buyWindow * 1000 - performance.now()) / 1000))} left · B / Esc to close</small></header>
       <div class="iy-buy-cols">${buyMenu.map(col => `<section><h3>${col.title}</h3>${col.items.map(id => {
         const w = isWeapon(id) ? weapons[id] : undefined, g = !w ? gear[id as Gear] : undefined, team = w?.team ?? g?.team;
-        if (team && team !== me.team) return "";
+        if (team && team !== me.team && !modes.freeBuy) return "";
         const price = w ? w.price : id === "helmet" && me.armor >= 100 && !me.helmet ? 350 : g!.price, name = w ? w.name : g!.name;
         const stat = w ? (w.slot === "melee" ? "" : `${w.damage} dmg · ${Math.round(60000 / w.fireMs)} rpm · ${w.magazine}/${w.reserve}`) : id === "helmet" ? "Head protection" : id === "kit" ? "Defuse in 5 s" : id === "kevlar" ? "Body armor" : `Max ${g!.max}`;
         return `<button class="iy-item${owned(id) ? " owned" : ""}${me.money < price ? " poor" : ""}" data-buy="${id}"><b>${name}</b><span>${stat}</span><em>$${price}</em></button>`;
@@ -478,6 +496,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const buyItems = () => [...$("iy-buy").querySelectorAll<HTMLButtonElement>("[data-buy]")];
   const focusBuy = () => { const it = buyItems(); it.forEach((b, i) => b.classList.toggle("focus", i === buyFocus)); };
   function showBoard(final: boolean, won?: boolean) {
+    if (modes.board(final)) return; // [modes] free-for-all board
     const p = $("iy-board"), row = (a: Actor) => `<tr class="${a === me ? "me" : ""}${a.alive ? "" : " dead"}"><td>${esc(a.name)}${a.hasBomb ? " ◉" : ""}</td><td>$${a.money}</td><td>${a.kills}</td><td>${a.assists}</td><td>${a.deaths}</td></tr>`;
     const team = (t: Team) => `<section class="t-${t}"><h3>${t === "attack" ? "ATTACKERS" : "DEFENDERS"} <b>${match.score[t]}</b></h3><table><tr><th>PLAYER</th><th>MONEY</th><th>K</th><th>A</th><th>D</th></tr>${actors.filter(a => a.team === t).sort((x, y) => y.kills - x.kills).map(row).join("")}</table></section>`;
     p.innerHTML = `<div class="iy-board-card">${final ? `<h2 class="${won ? "good" : "bad"}">${won ? "VICTORY" : "DEFEAT"}</h2><p>Accuracy ${shots ? Math.round(hits / shots * 100) : 0}% · ${kills} kills</p>` : `<h2>ROUND ${match.round} · ${maps[world!.data.id].name}</h2>`}
@@ -487,7 +506,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (final) { playing = false; document.exitPointerLock?.(); p.querySelector("#iy-again")?.addEventListener("click", () => { p.hidden = true; startMatch(); }); p.querySelector("#iy-leave")?.addEventListener("click", () => { p.hidden = true; quit(); }); }
   }
   function nextSpec() { const mates = actors.filter(a => a.team === me.team && a.alive && a !== me); if (mates.length) specTarget = (specTarget + 1) % mates.length; }
-  function quit() { playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
+  function quit() { modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
 
   // settings panel
   function renderSettings() {
@@ -537,11 +556,12 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       const t = now / 1000 * .06, d = world ? Math.max(...world.data.size) * .55 : 40;
       camera.position.set(Math.cos(t) * d, d * .42, Math.sin(t) * d); camera.lookAt(0, 0, 0); camera.fov = 55; camera.updateProjectionMatrix();
       renderer.clear(); renderer.render(scene, camera);
-      if (ps.connected && (ps.a || pad.pressed.has("menu")) && !$("iy-menu").hidden) startMatch();
+      modes.padMenu(ps); // [modes] pad navigation for the menu and panels
       return;
     }
     if (ps.pause) setPaused(!paused);
-    if (paused) { renderer.clear(); renderer.render(scene, camera); return; }
+    if (paused) modes.padMenu(ps); // [modes]
+    if (paused) { if (net.active) net.tick(now); renderer.clear(); renderer.render(scene, camera); return; }
 
     // gamepad: buy menu navigation
     if (!$("iy-buy").hidden && ps.connected) {
@@ -552,7 +572,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     } else if (ps.buy) openBuy();
     if (ps.scores) { if ($("iy-board").hidden) showBoard(false); } else if (ps.connected && !ended && !$("iy-board").hidden && !keys.has("Tab")) closePanel("iy-board");
 
-    match.tick(now, actors);
+    modes.frame(now, ps); // [modes] killcam recorder
+    if (net.active) net.tick(now); else if (!modes.tick(now, dt)) match.tick(now, actors); // [modes] non-bomb modes run their own rules
     const phase = match.phase, frozen = phase === "freeze";
 
     // fixed 60 Hz simulation: the game runs at the same speed whatever the frame rate
@@ -568,7 +589,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
 
     // ── camera ──
     const watch = me.alive ? me : actors.filter(a => a.team === me.team && a.alive && a !== me)[specTarget] ?? actors.find(a => a.alive && a !== me) ?? me;
-    if (watch === me) {
+    if (modes.camera(camera, now)) { /* [modes] killcam / round replay drives the camera */ } else if (watch === me) {
       const footY = me.body.pos.y; if (Math.abs(footY - camFootY) > .6 || !me.body.grounded) camFootY = footY; else camFootY += (footY - camFootY) * Math.min(1, dt * 14);
       const dip = Math.max(0, 1 - (now - me.body.landedAt) / 220) * landDip;
       camera.position.set(me.body.pos.x, camFootY + me.body.eye - dip, me.body.pos.z);
@@ -580,8 +601,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(settings.fov) / 2) / zoom));
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 18); camera.updateProjectionMatrix();
 
-    chars.sync(actors, dt, now, watch, me.team);
-    vm.hidden = !me.alive || scopeLevel > 0 || watch !== me;
+    chars.sync(actors, dt, now, watch, modes.ffa ? undefined : me.team); // [modes] no teammates in FFA
+    vm.hidden = !me.alive || scopeLevel > 0 || watch !== me || modes.cinematic;
     vm.update(dt, now, me.body.speed2d() / Math.max(.1, me.weapon.spec.maxSpeed), me.body.grounded, me.weapon.reloadProgress(now), adsHeld && !scopeLevel ? 1 : 0);
     fx.update(now);
     renderer.clear(); renderer.render(scene, camera); vm.render(renderer);
@@ -686,7 +707,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       ...(["he", "flash", "smoke"] as const).filter(n => watch.nades[n]).map(n => `<span>${{ he: "HE", flash: "FLASH", smoke: "SMOKE" }[n]} ×${watch.nades[n]}</span>`)].filter(Boolean).join("");
     els.bomb.hidden = !watch.hasBomb;
     els.spec.hidden = me.alive; if (!me.alive) els.spec.innerHTML = `SPECTATING <b>${esc(watch.name)}</b> · ${touchDevice ? "tap SWAP" : "Space"} for next`;
-    drawRadar(watch);
+    drawRadar(watch); modes.hud(now); // [modes]
   }
   function drawRadar(watch: Actor) {
     const d = world!.data, [w, h] = d.size, S = 220, scale = S / Math.max(w, h) * 1.0, c = rctx;
@@ -709,6 +730,12 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const inRect = (p: { x: number; z: number }, r: Rect) => p.x > r[0] && p.x < r[1] && p.z > r[2] && p.z < r[3];
   void rayBoxes;
 
+  // online play (net-iy.ts): the server simulates; these hooks let it drive the HUD, feed and effects
+  const net = new NetIy({ root, actors: () => actors, me: () => me, match: () => match, player: () => player, equip, onKill, onHurt, hitMarker, onMatchEvent, center,
+    flash: secs => flash(secs, performance.now()), throwNade: (a, k) => throwNade(a, k, performance.now()), using: () => keys.has("KeyE") || touch.use,
+    remoteShot: (a, ends, w) => { const now = performance.now(), spec = weapons[w]; for (const e of ends) if (spec.slot !== "melee") { fx.tracer(eyeOf(a), e, now); fx.impact(e, undefined, now); } sfx.gunshot(spec.slot === "melee" ? "knife" : w === "awp" || w === "ssg" ? "sniper" : w === "nova" ? "shotgun" : w === "ranger50" ? "deagle" : spec.sound, soundAt(a.body.pos)); },
+    setDroppedBomb: p => { if (match?.bomb) return; if (p && !droppedBomb?.equals(p)) { droppedBomb = p; placeBombModel(p, false); } else if (!p && droppedBomb) { droppedBomb = undefined; bombObj?.removeFromParent(); bombObj = undefined; } },
+    startOnline: s => { root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); startMatch(s); }, quit });
   show("menu");
   raf = requestAnimationFrame(frame);
   // test hook for the automated QA (dev builds only)
@@ -719,8 +746,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     fire: (v: boolean) => { fireHeld = v; firedThisPress = false; }, key: (code: string, down: boolean) => (down ? keys.add(code) : keys.delete(code)),
     teleport: (x: number, z: number) => me.body.pos.set(x, 0, z), god: () => { me.health = 99999; },
   };
+  if (import.meta.env.DEV) { const t = modes.testHooks(), w = window as unknown as { __iy: object }; Object.defineProperties(w.__iy, Object.getOwnPropertyDescriptors(t)); } // [modes]
   stop = () => {
-    cancelAnimationFrame(raf); ro.disconnect(); delete document.body.dataset.iyActive;
+    cancelAnimationFrame(raf); ro.disconnect(); modes.dispose(); delete document.body.dataset.iyActive;
     document.removeEventListener("mousemove", onMouseMove); document.removeEventListener("mousedown", onMouseDown); document.removeEventListener("mouseup", onMouseUp);
     document.removeEventListener("keydown", onKeyDown); document.removeEventListener("keyup", onKeyUp); document.removeEventListener("pointerlockchange", onLockChange);
     document.exitPointerLock?.(); world?.dispose(); renderer.dispose();

@@ -1,4 +1,5 @@
-import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
+import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import { supabase as sharedClient } from "./supabase";
 import type { MultiplayerGameMode, MultiplayerRound, QuickMatchQueueEntry, Room, RoomRoundState, RoomStatus, RpsChoice } from "../types";
 import { minimumTrailAccuracy, minimumTrailProgress } from "../game/trail";
 import { authority, fetchTurnCredentials } from "./authority";
@@ -46,9 +47,7 @@ export interface MultiplayerService {
   localStartAt(hostStartAt: string): number;
 }
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-const client: SupabaseClient | null = url && key ? createClient(url, key) : null;
+const client: SupabaseClient | null = sharedClient;
 let room: Room | null = null;
 let channel: RealtimeChannel | null = null;
 let quickMatchChannel: RealtimeChannel | null = null;

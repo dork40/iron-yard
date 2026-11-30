@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { instance, loadModel } from "./world";
 import type { Actor } from "./combat";
 import { weapons, type WeaponId } from "./weapons";
+import { applySkin } from "./skins";
 
 // ── viewmodel ─────────────────────────────────────────────────────────────────────────────────
 // The gun renders in its own scene/camera after the world (depth cleared) so it never clips into walls.
@@ -43,7 +44,10 @@ export class ViewModel {
     if (this.loading !== id) return;
     if (this.current) this.scene.remove(this.current.root);
     this.current = vm; this.scene.add(vm.root); vm.muzzle?.add(this.flash);
+    applySkin(vm.model, id); // equipped weapon finish (skins.ts)
   }
+  /** re-apply the equipped finish (after the inventory changed) */
+  refreshSkin() { if (this.current) applySkin(this.current.model, this.current.id); }
   fire(now: number, strength: number) { this.kick = Math.min(1, this.kick + .55 * strength + .2); this.kickRot = Math.min(1, this.kickRot + .5 * strength + .2);
     this.flash.visible = true; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar(.8 + Math.random() * .6); this.flashLight.intensity = 3;
     if (this.current?.muzzle) this.current.muzzle.getWorldPosition(this.flashLight.position); setTimeout(() => { this.flash.visible = false; this.flashLight.intensity = 0; }, 45); void now; }
@@ -101,6 +105,8 @@ function tagSprite(name: string, team: "attack" | "defend") {
 
 export class Characters {
   private puppets = new Map<number, Puppet>(); private soldierOk = true;
+  /** killcam/replay hides the live puppets and draws ghosts instead */
+  hidden = false;
   constructor(private readonly scene: THREE.Scene) { loadModel("soldier").catch(() => { this.soldierOk = false; }); }
   private async make(a: Actor) {
     const root = new THREE.Group(); this.scene.add(root);
@@ -132,7 +138,7 @@ export class Characters {
     const prev = p.current ? p.actions[p.current] : undefined;
     next.reset().setEffectiveWeight(1).fadeIn(fade).play(); prev?.fadeOut(fade); p.current = name;
   }
-  async attachGun(p: Puppet, id: WeaponId) {
+  async attachGun(p: Puppet, id: WeaponId, skinned = false) {
     if (p.gunId === id) return; p.gunId = id;
     p.gun?.removeFromParent();
     const { scene } = await instance(weapons[id].model).catch(() => ({ scene: new THREE.Group() }));
@@ -142,6 +148,7 @@ export class Characters {
     if (socket) { socket.add(scene); scene.rotation.set(0, Math.PI, 0); } // socket +Z is muzzle-forward; our guns point -Z
     else { p.root.add(scene); scene.position.set(.18, 1.25, -.25); }
     if (p.fallback) { scene.scale.setScalar(1 / .55); }
+    if (skinned) applySkin(scene, id);
     p.gun = scene;
   }
   sync(actors: Actor[], dt: number, now: number, local?: Actor, myTeam?: Actor["team"]) {
@@ -150,7 +157,7 @@ export class Characters {
       let p = this.puppets.get(a.id);
       if (!p) { void this.make(a); continue; }
       p.root.position.copy(a.body.pos); p.root.rotation.y = a.yaw + Math.PI;
-      p.root.visible = true;
+      p.root.visible = !this.hidden;
       if (p.tag) p.tag.visible = a.alive && !!myTeam && a.team === myTeam; // teammates only, seen through walls like CS2
       if (!a.alive) { if (!p.dead) { p.dead = true; this.play(p, "death", .05); } }
       else {
@@ -158,7 +165,7 @@ export class Characters {
         const sp = a.body.speed2d();
         this.play(p, a.body.crouch > .5 ? (p.actions.crouch_idle ? "crouch_idle" : "idle") : sp > 3.8 ? "run" : sp > .6 ? "walk" : "idle");
         const gun = a.slot === "primary" && a.primary ? a.primary : a.slot === "melee" ? "knife" : a.secondary;
-        void this.attachGun(p, gun);
+        void this.attachGun(p, gun, !a.isBot);
       }
       p.mixer?.update(dt);
     }

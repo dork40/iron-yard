@@ -6,6 +6,7 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
+import { attachIronYard } from "./iy/rooms.js";
 
 const boundedInteger = (raw: string | undefined, fallback: number, min: number, max: number) => {
   const value = Number(raw);
@@ -153,6 +154,7 @@ function recordHistory(room: ArenaRoom) { room.history.push({ tick: arenaTick, p
 function rewindTarget(room: ArenaRoom, seat: ArenaSeat, requestedTick: number) { const oldest = Math.max(0, arenaTick - Math.ceil(maxRewindMs * tickRate / 1000)); const wanted = Math.min(arenaTick, Math.max(oldest, requestedTick)); return room.history.reduce((nearest, sample) => Math.abs(sample.tick - wanted) < Math.abs(nearest.tick - wanted) ? sample : nearest, room.history[room.history.length - 1])?.players[seat]; }
 
 const arenaWss = new WebSocketServer({ noServer: true });
+const ironYard = attachIronYard(origins);
 arenaWss.on("connection", (socket, request) => {
   const origin = request.headers.origin;
   if (origins.length && (!origin || !origins.includes(origin))) return socket.close(1008, "Untrusted browser origin.");
@@ -231,11 +233,11 @@ function arenaStep() {
   lastTickDurationMs = Date.now() - startedAt;
 }
 setInterval(arenaStep, 1_000 / tickRate).unref();
-app.get("/health", (_request, response) => response.json({ status: "ok", region, tickRate, snapshotRate, tick: arenaTick, tickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0) }));
+app.get("/health", (_request, response) => response.json({ status: "ok", region, tickRate, snapshotRate, tick: arenaTick, tickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0), ...ironYard.stats() }));
 app.get("/v1/status", (_request, response) => response.set("Cache-Control", "no-store").json({ status: "ok", region, tickRate, snapshotRate, maxRewindMs, pingWarnMs, tick: arenaTick, tickLagMs, maxTickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0) }));
 server.on("upgrade", (request, socket, head) => {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-  const target = pathname === "/v1/rounds" ? wss : pathname === "/v1/arena" ? arenaWss : undefined;
+  const target = pathname === "/v1/rounds" ? wss : pathname === "/v1/arena" ? arenaWss : pathname === "/v1/iy" ? ironYard.wss : undefined;
   if (!target) return socket.destroy();
   target.handleUpgrade(request, socket, head, client => target.emit("connection", client, request));
 });

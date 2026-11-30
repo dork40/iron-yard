@@ -8,7 +8,8 @@
 //   hunt     -> heard or lost the enemy: path to the last known position, walking (quiet) when close
 //   retake / defuse, guard bomb after planting
 import * as THREE from "three";
-import { aimDir, canSee, eyeOf, type Actor } from "./combat";
+import { aimDir, canSee, eyeOf, isEnemy, modeRules, type Actor } from "./combat";
+const modeRulesFfa = () => modeRules.ffa;
 import type { Match } from "./match";
 import type { MapData, Rect } from "./map-data";
 import { NavGrid, type Vec2 } from "./nav";
@@ -94,7 +95,7 @@ export function think(b: Brain, w: BotWorld, dt: number): MovementInput {
   let best: Actor | undefined, bestD = Infinity;
   const fovCos = Math.cos((t.fov / 2) * Math.PI / 180), look = aimDir(a.yaw, 0);
   for (const e of w.actors) {
-    if (!e.alive || e.team === a.team) continue;
+    if (!e.alive || !isEnemy(a, e)) continue;
     const head = eyeOf(e), to = head.clone().sub(eye), dist = to.length(); to.divideScalar(dist);
     const inFov = to.x * look.x + to.z * look.z > fovCos * Math.hypot(to.x, to.z) || dist < 2.5;
     const flashed = now < a.flashedUntil;
@@ -110,7 +111,7 @@ export function think(b: Brain, w: BotWorld, dt: number): MovementInput {
   }
   // hearing: gunshots/footsteps of enemies
   if (!best) for (const n of w.noises) {
-    if (n.team === a.team || now - n.at > 300) continue;
+    if ((n.team === a.team && !modeRulesFfa()) || now - n.at > 300) continue;
     if (n.pos.distanceTo(a.body.pos) < t.hearing && (!b.lastKnown || now - b.lastKnownAt > 1500)) {
       b.lastKnown = n.pos.clone(); b.lastKnownAt = now; if (b.state !== "plant" && b.state !== "defuse") { b.state = "hunt"; b.path = []; }
     }
