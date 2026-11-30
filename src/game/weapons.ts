@@ -8,7 +8,7 @@ export type Category = "pistol" | "smg" | "heavy" | "rifle" | "melee";
 export type WeaponSpec = {
   id: WeaponId; name: string; model: string; slot: Slot; category: Category; team?: Team; price: number;
   automatic: boolean; magazine: number; reserve: number; pellets?: number;
-  damage: number; armorPen: number; range: number; rangeMod: number;     // damage * rangeMod^(distance/10m)
+  damage: number; armorPen: number; range: number; rangeMod: number;     // damage * rangeMod^(distance/12.7m), CS2 values
   fireMs: number; reloadMs: number; drawMs: number;
   /** inaccuracy in radians: standing, crouched, extra at full run speed, in the air */
   spreadStand: number; spreadCrouch: number; spreadMove: number; spreadAir: number;
@@ -81,12 +81,15 @@ export const isWeapon = (id: string): id is WeaponId => id in weapons;
 
 /** Damage after range falloff, hit group and armor. Returns [healthDamage, armorDamage]. */
 export function damageFor(spec: WeaponSpec, distance: number, group: "head" | "chest" | "stomach" | "legs", armor: number, helmet: boolean): [number, number] {
-  let dmg = spec.damage * Math.pow(spec.rangeMod, distance / 10);
+  // CS2: range modifier applies per 500 units (12.7 m); head x4, stomach x1.25, legs x0.75
+  let dmg = spec.damage * Math.pow(spec.rangeMod, distance / (500 * U));
   dmg *= group === "head" ? 4 : group === "stomach" ? 1.25 : group === "legs" ? .75 : 1;
   const armored = armor > 0 && (group === "head" ? helmet : group !== "legs");
-  if (!armored) return [Math.round(dmg), 0];
-  const health = dmg * spec.armorPen, armorDmg = Math.min(armor, (dmg - health) * .5);
-  return [Math.round(health), Math.round(armorDmg)];
+  if (!armored) return [Math.floor(dmg), 0];
+  // armor soaks (1 - armorPen) of the hit at a 2:1 rate; if the vest runs out the rest goes to health
+  let health = dmg * spec.armorPen, armorDmg = (dmg - health) * .5;
+  if (armorDmg > armor) { health = dmg - armor * 2; armorDmg = armor; }
+  return [Math.floor(health), Math.floor(armorDmg)];
 }
 
 /** Current inaccuracy (radians) for how the shooter is moving. speed01 = speed / weapon max speed. */
