@@ -2,26 +2,35 @@
 // A* with diagonal moves, then string-pulled into a few straight segments.
 import type { Box } from "./map-data";
 
+const STEP = .46; // player step-up height
 export type Vec2 = { x: number; z: number };
 
 export class NavGrid {
   readonly cell = .5;
   readonly cols: number; readonly rows: number;
   private blocked: Uint8Array;
+  private floor: Float32Array;
   constructor(readonly minX: number, readonly minZ: number, maxX: number, maxZ: number, readonly boxes: Box[], radius = .45) {
     this.cols = Math.ceil((maxX - minX) / this.cell); this.rows = Math.ceil((maxZ - minZ) / this.cell);
     this.blocked = new Uint8Array(this.cols * this.rows);
+    this.floor = new Float32Array(this.cols * this.rows);
     for (let r = 0; r < this.rows; r++) for (let c = 0; c < this.cols; c++) {
-      const x = minX + (c + .5) * this.cell, z = minZ + (r + .5) * this.cell;
-      if (c === 0 || r === 0 || c === this.cols - 1 || r === this.rows - 1) { this.blocked[r * this.cols + c] = 1; continue; }
+      const x = minX + (c + .5) * this.cell, z = minZ + (r + .5) * this.cell, i = r * this.cols + c;
+      if (c === 0 || r === 0 || c === this.cols - 1 || r === this.rows - 1) { this.blocked[i] = 1; continue; }
+      // floor: the highest walkable surface (platform/stair tread) under the cell centre
+      let f = 0;
+      for (const b of boxes) if (b.walk && b.minY < .05 && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && b.maxY > f) f = b.maxY;
+      this.floor[i] = f;
       for (const b of boxes) {
-        if (b.minY > 1.6 || b.walk) continue; // walk: floors/stairs/platforms; // overhead (stacked boxes' upper level never blocks walking)
-        if (x > b.minX - radius && x < b.maxX + radius && z > b.minZ - radius && z < b.maxZ + radius) { this.blocked[r * this.cols + c] = 1; break; }
+        // blocks the body if it rises more than a step above this floor and isn't overhead (walk boxes: cliff edges)
+        if (b.maxY <= f + STEP || b.minY > f + 1.6) continue;
+        if (x > b.minX - radius && x < b.maxX + radius && z > b.minZ - radius && z < b.maxZ + radius) { this.blocked[i] = 1; break; }
       }
     }
   }
   private idx(p: Vec2) { return { c: Math.floor((p.x - this.minX) / this.cell), r: Math.floor((p.z - this.minZ) / this.cell) }; }
   private center(c: number, r: number): Vec2 { return { x: this.minX + (c + .5) * this.cell, z: this.minZ + (r + .5) * this.cell }; }
+  floorAt(p: Vec2) { const { c, r } = this.idx(p); return c >= 0 && r >= 0 && c < this.cols && r < this.rows ? this.floor[r * this.cols + c] : 0; }
   walkable(p: Vec2) { const { c, r } = this.idx(p); return c >= 0 && r >= 0 && c < this.cols && r < this.rows && !this.blocked[r * this.cols + c]; }
   /** Nearest walkable cell to a point (so a target standing against a wall is still reachable). */
   snap(p: Vec2): Vec2 {
@@ -36,7 +45,11 @@ export class NavGrid {
   /** Straight walk possible between two points (samples every quarter cell). */
   clear(a: Vec2, b: Vec2) {
     const dx = b.x - a.x, dz = b.z - a.z, n = Math.ceil(Math.hypot(dx, dz) / (this.cell * .5));
-    for (let i = 1; i <= n; i++) if (!this.walkable({ x: a.x + dx * i / n, z: a.z + dz * i / n })) return false;
+    let prev = this.floorAt(a);
+    for (let i = 1; i <= n; i++) {
+      const p = { x: a.x + dx * i / n, z: a.z + dz * i / n }; if (!this.walkable(p)) return false;
+      const f = this.floorAt(p); if (Math.abs(f - prev) > STEP) return false; prev = f;
+    }
     return true;
   }
   path(from: Vec2, to: Vec2, maxNodes = 6000): Vec2[] {
@@ -59,6 +72,7 @@ export class NavGrid {
         const nc = c + dc, nr = r + dr, ni = nr * W + nc;
         if (nc < 0 || nr < 0 || nc >= W || nr >= this.rows || this.blocked[ni] || closed[ni]) continue;
         if (dr && dc && (this.blocked[r * W + nc] || this.blocked[nr * W + c])) continue; // no corner cutting
+        if (Math.abs(this.floor[ni] - this.floor[cur]) > STEP) continue; // ledges: no climbing, no blind drops
         const t = gScore[cur] + (dr && dc ? 1.414 : 1);
         if (t < gScore[ni]) { gScore[ni] = t; f[ni] = t + h(ni); came[ni] = cur; if (!open.includes(ni)) open.push(ni); }
       }

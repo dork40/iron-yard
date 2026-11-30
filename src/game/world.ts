@@ -30,36 +30,62 @@ function wallTexture(kind: Block["m"] | "sandfloor") {
   const hit = painted.get(kind); if (hit) return hit;
   const S = 512, c = document.createElement("canvas"); c.width = c.height = S; const g = c.getContext("2d")!;
   let seed = kind.length * 977; const r = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  // warm desert-town palette: pale limestone, ochre plaster, terracotta, blue-painted planks
   const pal: Record<string, [string, string, string]> = {
-    sand: ["#c9a874", "#b08e5c", "#8a6c43"], plaster: ["#d9c7a6", "#c4ae88", "#9a8463"], stone: ["#a99a84", "#8c7f6c", "#665c4f"],
-    brick: ["#9c5a3c", "#7e4630", "#4f2c20"], wood: ["#7a5534", "#5f4128", "#3b2818"], sandfloor: ["#c7a776", "#b39364", "#9a7c52"],
+    sand: ["#d8c39a", "#c8b086", "#9c8460"], plaster: ["#d9b679", "#c9a266", "#94733f"], stone: ["#cdbb96", "#bba783", "#8f7d5e"],
+    brick: ["#b86a45", "#a35a39", "#6e3a24"], wood: ["#3f74a8", "#356392", "#203e5c"], sandfloor: ["#d3bd94", "#c4ab80", "#9e8760"],
   };
   const [base, mid, dark] = pal[kind];
   g.fillStyle = base; g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 9000; i++) { g.fillStyle = r() < .5 ? mid : base; g.globalAlpha = .08 + r() * .12; const s = 1 + r() * 3; g.fillRect(r() * S, r() * S, s, s); }
+  // low-frequency mottling (sun bleaching / dust), then fine grain
+  for (let i = 0; i < 60; i++) { const x = r() * S, y = r() * S, rad = 30 + r() * 90, gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, r() < .5 ? "rgba(255,245,220,.10)" : "rgba(90,60,30,.07)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+  for (let i = 0; i < 7000; i++) { g.fillStyle = r() < .5 ? mid : (r() < .5 ? dark : "#fff6e2"); g.globalAlpha = .04 + r() * .08; const sz = 1 + r() * 2.5; g.fillRect(r() * S, r() * S, sz, sz); }
   g.globalAlpha = 1;
-  if (kind === "sand" || kind === "stone" || kind === "brick") {
-    const rows = kind === "brick" ? 16 : 6, rh = S / rows;
+  const crack = (x: number, y: number, len: number) => { g.strokeStyle = dark; g.globalAlpha = .45; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y);
+    let a = r() * Math.PI * 2; for (let k = 0; k < len; k++) { a += (r() - .5) * .9; x += Math.cos(a) * 7; y += Math.sin(a) * 7; g.lineTo(x, y); } g.stroke(); g.globalAlpha = 1; };
+  if (kind === "sand" || kind === "stone" || kind === "brick" || kind === "sandfloor") {
+    // large clean ashlar courses (limestone), smaller terracotta bricks, big floor flagstones
+    const rows = kind === "brick" ? 14 : kind === "sandfloor" ? 4 : kind === "stone" ? 4 : 5, rh = S / rows;
     for (let y = 0; y < rows; y++) {
-      const cols = kind === "brick" ? 6 : 3 + Math.floor(r() * 2), off = (y % 2) * (S / cols / 2);
+      const cols = kind === "brick" ? 5 : kind === "sandfloor" ? 4 : 2 + Math.floor(r() * 2), off = kind === "sandfloor" ? 0 : (y % 2) * (S / cols / 2);
       for (let x = -1; x < cols; x++) {
-        const bx = x * S / cols + off, bw = S / cols;
-        g.fillStyle = r() < .5 ? base : mid; g.globalAlpha = .35; g.fillRect(bx + 2, y * rh + 2, bw - 4, rh - 4); g.globalAlpha = 1;
-        g.strokeStyle = dark; g.lineWidth = kind === "brick" ? 3 : 4; g.globalAlpha = .55; g.strokeRect(bx + 1, y * rh + 1, bw - 2, rh - 2); g.globalAlpha = 1;
+        const bx = x * S / cols + off, bw = S / cols, shade = r();
+        g.fillStyle = shade < .33 ? mid : shade < .66 ? base : "#e6d3ad"; g.globalAlpha = kind === "brick" ? .55 : .3; g.fillRect(bx + 2, y * rh + 2, bw - 4, rh - 4);
+        // bevel: light top edge, dark bottom edge (reads as relief under the sun)
+        g.globalAlpha = .35; g.fillStyle = "#fff4dc"; g.fillRect(bx + 2, y * rh + 2, bw - 4, 3); g.fillStyle = dark; g.fillRect(bx + 2, y * rh + rh - 5, bw - 4, 3);
+        g.globalAlpha = .7; g.strokeStyle = dark; g.lineWidth = kind === "brick" ? 3 : 2.5; g.strokeRect(bx + 1, y * rh + 1, bw - 2, rh - 2); g.globalAlpha = 1;
+        if (kind !== "brick" && r() < .18) { const cx = bx + 6 + r() * (bw - 20), cy = y * rh + rh - 6; g.fillStyle = dark; g.globalAlpha = .3;
+          g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 8 + r() * 10, cy); g.lineTo(cx + 4, cy - 5 - r() * 6); g.fill(); g.globalAlpha = 1; } // chipped corner
       }
     }
+    for (let i = 0; i < 3; i++) crack(r() * S, r() * S, 6 + r() * 10);
   }
-  if (kind === "plaster") for (let i = 0; i < 4; i++) { // a few chipped patches showing the brick underneath
-    const x = r() * S, y = S * .55 + r() * S * .4, w = 40 + r() * 60, h = 18 + r() * 26;
-    g.save(); g.beginPath(); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, rr = .7 + r() * .45; g.lineTo(x + Math.cos(a) * w / 2 * rr, y + Math.sin(a) * h / 2 * rr); } g.closePath(); g.clip();
-    g.fillStyle = "#a9785a"; g.fillRect(x - w, y - h, w * 2, h * 2); g.strokeStyle = "#7a5038"; g.lineWidth = 2;
-    for (let by = y - h; by < y + h; by += 9) { g.beginPath(); g.moveTo(x - w, by); g.lineTo(x + w, by); g.stroke(); for (let bx = x - w + ((by / 9) % 2) * 9; bx < x + w; bx += 18) { g.beginPath(); g.moveTo(bx, by); g.lineTo(bx, by + 9); g.stroke(); } }
-    g.restore();
+  if (kind === "plaster") {
+    for (let i = 0; i < 5; i++) { // chipped patches showing the brick underneath
+      const x = r() * S, y = S * .45 + r() * S * .5, w = 40 + r() * 70, h = 18 + r() * 30;
+      g.save(); g.beginPath(); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, rr = .7 + r() * .45; g.lineTo(x + Math.cos(a) * w / 2 * rr, y + Math.sin(a) * h / 2 * rr); } g.closePath(); g.clip();
+      g.fillStyle = "#b5714c"; g.fillRect(x - w, y - h, w * 2, h * 2); g.strokeStyle = "#7a4a30"; g.lineWidth = 2;
+      for (let by = y - h; by < y + h; by += 9) { g.beginPath(); g.moveTo(x - w, by); g.lineTo(x + w, by); g.stroke(); for (let bx = x - w + ((by / 9) % 2) * 9; bx < x + w; bx += 18) { g.beginPath(); g.moveTo(bx, by); g.lineTo(bx, by + 9); g.stroke(); } }
+      g.restore();
+    }
+    for (let i = 0; i < 4; i++) crack(r() * S, r() * S * .6, 8 + r() * 12);
+    // a faded painted band near the base and a weathered paper poster (original, text-free)
+    g.fillStyle = "#8a5a3a"; g.globalAlpha = .25; g.fillRect(0, S * .86, S, S * .03); g.globalAlpha = 1;
+    const px = 60 + r() * 300, py = 90 + r() * 120;
+    g.save(); g.translate(px, py); g.rotate((r() - .5) * .08); g.globalAlpha = .8;
+    g.fillStyle = "#e9dcc0"; g.fillRect(0, 0, 70, 96); g.fillStyle = "#b0442c"; g.fillRect(6, 6, 58, 30);
+    g.fillStyle = "#3a3a3a"; for (let k = 0; k < 5; k++) g.fillRect(8, 46 + k * 9, 30 + r() * 24, 4);
+    g.globalAlpha = .5; g.fillStyle = base; g.beginPath(); g.moveTo(70, 70); g.lineTo(70, 96); g.lineTo(44, 96); g.fill(); g.restore(); g.globalAlpha = 1;
   }
-  if (kind === "wood") for (let y = 0; y < S; y += 64) { g.fillStyle = dark; g.fillRect(0, y, S, 4); }
-  // grime toward the bottom (texture v = 0 is the wall base)
-  const grad = g.createLinearGradient(0, S, 0, S * .55); grad.addColorStop(0, "rgba(60,40,20,.45)"); grad.addColorStop(1, "rgba(60,40,20,0)");
-  g.fillStyle = grad; g.fillRect(0, 0, S, S);
+  if (kind === "wood") { // blue-painted vertical planks, paint worn to bare wood in places
+    for (let x = 0; x < S; x += 64) { g.fillStyle = dark; g.fillRect(x, 0, 4, S); g.fillStyle = "#6f9cc8"; g.globalAlpha = .25; g.fillRect(x + 4, 0, 3, S); g.globalAlpha = 1; }
+    for (let i = 0; i < 26; i++) { g.fillStyle = "#8a6440"; g.globalAlpha = .55; g.fillRect(r() * S, r() * S, 6 + r() * 40, 2 + r() * 5); }
+    g.globalAlpha = 1; g.fillStyle = "#2b2622"; for (const y of [S * .18, S * .78]) g.fillRect(0, y, S, 14); // iron straps
+  }
+  // grime toward the bottom (texture v = 0 is the wall base) — skip on floors
+  if (kind !== "sandfloor") { const grad = g.createLinearGradient(0, S, 0, S * .6); grad.addColorStop(0, "rgba(90,60,30,.35)"); grad.addColorStop(1, "rgba(90,60,30,0)");
+    g.fillStyle = grad; g.fillRect(0, 0, S, S); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   painted.set(kind, t); return t;
 }
@@ -118,7 +144,7 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
 
   // ground: concrete slab (or packed sand) inside, darker dirt beyond the walls
   const concrete = data.ground === "sand"
-    ? new THREE.MeshStandardMaterial({ map: (() => { const t = wallTexture("sandfloor").clone(); t.repeat.set(w / 5, d / 5); t.needsUpdate = true; return t; })(), roughness: 1 })
+    ? new THREE.MeshStandardMaterial({ map: (() => { const t = wallTexture("sandfloor").clone(); t.repeat.set(w / 6, d / 6); t.needsUpdate = true; return t; })(), roughness: 1 })
     : new THREE.MeshStandardMaterial({
       map: tiled("/textures/concrete-floor-albedo.png", w / 6, true), roughnessMap: tiled("/textures/concrete-floor-roughness.png", w / 6),
       color: new THREE.Color(data.ground === "asphalt" ? "#77736e" : "#bdb4a6"), roughness: .95, metalness: 0,
@@ -128,7 +154,7 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
   outer.rotation.x = -Math.PI / 2; outer.position.y = -.02; group.add(outer);
   // painted lane lines + spawn zones
   const paint = new THREE.MeshStandardMaterial({ color: "#d8b13a", roughness: .8, transparent: true, opacity: .75 });
-  for (const z of [-d / 4, d / 4]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(w * .8, .16), paint); l.rotation.x = -Math.PI / 2; l.position.set(0, .01, z); group.add(l); }
+  if (data.ground !== "sand") for (const z of [-d / 4, d / 4]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(w * .8, .16), paint); l.rotation.x = -Math.PI / 2; l.position.set(0, .01, z); group.add(l); }
   for (const s of [data.playerSpawns[0], data.botSpawns[0]]) {
     const ringM = new THREE.Mesh(new THREE.RingGeometry(3.6, 3.85, 48), paint); ringM.rotation.x = -Math.PI / 2; ringM.position.set(s[0], .012, s[2]); group.add(ringM);
   }
@@ -147,14 +173,16 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
     const byMat = new Map<Block["m"], THREE.BufferGeometry[]>();
     const caps: THREE.BufferGeometry[] = [];
     for (const b of data.blocks) {
-      byMat.set(b.m, [...(byMat.get(b.m) ?? []), blockGeometry(b)]);
+      const key = (b.walk ? "floor" : b.m) as Block["m"];
+      byMat.set(key, [...(byMat.get(key) ?? []), blockGeometry(b)]);
+      if (b.walk) continue; // no cap ledge on floors/stairs (it would z-fight with the next tread)
       caps.push(blockGeometry({ ...b, x0: b.x0 - .12, x1: b.x1 + .12, z0: b.z0 - .12, z1: b.z1 + .12, y: (b.y ?? 0) + b.h - .3, h: .3, m: "stone" }));
     }
     for (const [m, geos] of byMat) {
-      const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: wallTexture(m), roughness: .92 }));
+      const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: wallTexture((m as string) === "floor" ? "sandfloor" : m), roughness: .92 }));
       mesh.castShadow = mesh.receiveShadow = quality !== "low"; group.add(mesh);
     }
-    const cap = new THREE.Mesh(mergeGeometries(caps), new THREE.MeshStandardMaterial({ map: wallTexture("stone"), color: "#cdbfa8", roughness: .9 }));
+    const cap = new THREE.Mesh(mergeGeometries(caps), new THREE.MeshStandardMaterial({ map: wallTexture("stone"), color: "#efe4cc", roughness: .9 }));
     cap.castShadow = quality !== "low"; group.add(cap);
   }
   // bombsite markers painted on the ground

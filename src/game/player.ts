@@ -14,7 +14,7 @@ export const MOVE = {
 
 export class Body {
   pos = new THREE.Vector3(); vel = new THREE.Vector3(); grounded = true; crouch = 0; // 0 standing .. 1 crouched
-  landedAt = 0; lastAir = 0; jumpHeld = false;
+  landedAt = 0; lastAir = 0; jumpHeld = false; stamina = 0;
   constructor(readonly boxes: () => Box[]) {}
   get height() { return MOVE.height + (MOVE.crouchHeight - MOVE.height) * this.crouch; }
   get eye() { return MOVE.eye + (MOVE.crouchEye - MOVE.eye) * this.crouch; }
@@ -51,12 +51,12 @@ export class Body {
       }
       this.accelerate(wish, wishSpeed, wishSpeed, MOVE.accelerate, dt);
       // jump (no auto-bhop: must re-press)
-      if (input.jump && !this.jumpHeld && this.crouch < .9) { this.vel.y = MOVE.jump; this.grounded = false; this.lastAir = now; }
+      if (input.jump && !this.jumpHeld && this.crouch < .9) { this.vel.y = MOVE.jump * (1 - this.stamina * .12); this.grounded = false; this.lastAir = now; }
     } else {
       this.accelerate(wish, Math.min(wishSpeed, MOVE.airCap), wishSpeed, MOVE.airAccelerate, dt);
       this.vel.y -= MOVE.gravity * dt;
     }
-    this.jumpHeld = input.jump;
+    this.jumpHeld = input.jump; this.stamina = Math.max(0, this.stamina - dt * .8);
 
     // horizontal move with sliding along walls and step-ups
     const steps = Math.max(1, Math.ceil(this.speed2d() * dt / .1));
@@ -77,7 +77,7 @@ export class Body {
     if (!this.grounded) {
       const ny = this.pos.y + this.vel.y * dt;
       if (this.vel.y > 0 && this.hit(this.pos.x, ny, this.pos.z)) { this.vel.y = 0; } // head bonk
-      else if (ny <= floor) { this.pos.y = floor; this.vel.y = 0; this.grounded = true; this.landedAt = now; }
+      else if (ny <= floor) { const impact = -this.vel.y; this.pos.y = floor; this.vel.y = 0; this.grounded = true; this.landedAt = now; if (impact > 3) { const k = impact > 7 ? .6 : .8; this.vel.x *= k; this.vel.z *= k; } this.stamina = Math.min(1, this.stamina + .4); }
       else this.pos.y = ny;
     } else if (this.pos.y > floor + .02) { // walked off an edge
       if (this.pos.y - floor <= MOVE.stepHeight) this.pos.y = floor; else { this.grounded = false; this.lastAir = now; }
