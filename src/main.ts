@@ -5,10 +5,14 @@ import { aiTrailScore, createTrail, isValidTrailScore, scoreTrail, type TrailPoi
 import { arenaView, mountArena, unmountArena } from "./game/arena";
 import { multiplayer } from "./services/multiplayer";
 import { authority } from "./services/authority";
+import { westernScene } from "./ui/scene";
+import { bottleSvg, glyph, hint, logo, modeIcon, rpsIcons, soundIcon, star } from "./ui/hud";
+import { flash, gunshotJuice, popText, sfx, shake, shatter } from "./ui/fx";
+import { onPad, onPadConnection, onPadFrame, padState, type PadButton } from "./input/gamepad";
 import type { AiDifficulty, DuelResult, DirectGameMode, GameMode, LocalModeStats, MultiplayerGameMode, MultiplayerRound, PlayerProfile, Room, Round, RpsChoice } from "./types";
 
 type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile";
-const appVersion = "5.2.0";
+const appVersion = "6.0.0";
 if ("serviceWorker" in navigator) window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined));
 const root = document.querySelector<HTMLDivElement>("#app")!;
 const mobileViewport = window.matchMedia("(max-width: 700px)");
@@ -50,6 +54,15 @@ let seriesPresentation: "intro" | "reveal" | undefined;
 let seriesNextMode: DirectGameMode | undefined;
 let seriesRevealEndsAt: number | undefined;
 loadMuted();
+let wordChoices: string[] = [];
+let wordLockUntil = 0;
+let traceNotice = "";
+let padCursor: TrailPoint = { x: .07, y: .5 };
+let trailControl: { begin: (point: TrailPoint) => void; move: (point: TrailPoint) => void; complete: () => void; redraw: () => void; disabled: boolean } | undefined;
+let crosshair = { x: -1, y: -1 };
+let trailArmed = false;
+let resultShownAt = 0;
+let lastBottleCount = 0;
 
 function readStats() {
   try { return JSON.parse(localStorage.getItem("high-noon-stats") ?? "{\"wins\":0,\"losses\":0,\"best\":null}") as { wins: number; losses: number; best: number | null }; }
@@ -129,22 +142,22 @@ function seriesHud(gameMode: DirectGameMode, playerWins: number, rivalWins: numb
 function showdownPresentationView() {
   const reveal = seriesPresentation === "reveal" && seriesNextMode;
   const seconds = reveal && seriesRevealEndsAt ? Math.max(0, Math.ceil((seriesRevealEndsAt - Date.now()) / 1000)) : 0;
-  return layout(`<section class="series-stage" data-stage="${reveal ? "reveal" : "intro"}"><p class="eyebrow">THE FIVE-ROUND GAUNTLET</p><div class="series-stage-mark">HN</div><h1>${reveal ? seriesModeName(seriesNextMode!) : "SHOWDOWN<br>SERIES"}</h1><p>${reveal ? "The next test has been drawn from the deck. Steel yourself." : "Five frontier tests. One champion. First gunslinger to three round wins owns the street."}</p>${reveal ? `<div class="series-countdown"><b>${seconds}</b><span>ROUND ${String(seriesPlayerWins + seriesOpponentWins + 1).padStart(2, "0")} BEGINS</span></div>` : `<button id="series-begin" class="primary">DEAL THE FIRST ROUND</button>`}<div class="series-stage-score"><span>YOU <b>${seriesPlayerWins}</b></span><i>FIRST TO 3</i><span>ASH <b>${seriesOpponentWins}</b></span></div></section>`);
+  return layout(`<section class="series-stage" data-stage="${reveal ? "reveal" : "intro"}"><p class="eyebrow">THE FIVE-ROUND GAUNTLET</p><div class="series-stage-mark">HN</div><h1>${reveal ? seriesModeName(seriesNextMode!) : "SHOWDOWN<br>SERIES"}</h1><p>${reveal ? "The next test has been drawn from the deck. Steel yourself." : "Five frontier tests. One champion. First gunslinger to three round wins owns the street."}</p>${reveal ? `<div class="series-countdown"><b>${seconds}</b><span>ROUND ${String(seriesPlayerWins + seriesOpponentWins + 1).padStart(2, "0")} BEGINS</span></div>` : `<button id="series-begin" class="primary big" data-autofocus>DEAL THE FIRST ROUND</button>`}<div class="series-stage-score"><span>YOU <b>${seriesPlayerWins}</b></span><i>FIRST TO 3</i><span>ASH <b>${seriesOpponentWins}</b></span></div></section>`);
 }
 function seriesChampionView(won: boolean, multiplayer = false, canRematch = true, playerWins = seriesPlayerWins, rivalWins = seriesOpponentWins) {
   const rival = multiplayer ? "YOUR RIVAL" : "ASH MERCER";
-  return layout(`<section class="series-stage series-champion" data-stage="champion"><p class="eyebrow">SHOWDOWN SERIES COMPLETE</p><div class="series-stage-mark">${won ? "III" : "HN"}</div><h1>${won ? "CHAMPION<br>OF THE STREET" : `${rival}<br>TAKES THE STREET`}</h1><p>${won ? "Three round wins. The town will remember your name." : "The dust settles, but another showdown is only one bell away."}</p><div class="series-stage-score"><span>YOU <b>${playerWins}</b></span><i>FINAL</i><span>${multiplayer ? "RIVAL" : "ASH"} <b>${rivalWins}</b></span></div><div class="duel-actions">${canRematch ? `<button id="series-rematch" class="primary">REMATCH SERIES</button>` : ""}<button id="series-return" class="outline">${multiplayer ? "RETURN TO LOBBY" : "CHOOSE ANOTHER MODE"}</button></div></section>`);
+  return layout(`<section class="series-stage series-champion" data-stage="champion"><p class="eyebrow">SHOWDOWN SERIES COMPLETE</p><div class="series-stage-mark">${won ? "III" : "HN"}</div><h1>${won ? "CHAMPION<br>OF THE STREET" : `${rival}<br>TAKES THE STREET`}</h1><p>${won ? "Three round wins. The town will remember your name." : "The dust settles, but another showdown is only one bell away."}</p><div class="series-stage-score"><span>YOU <b>${playerWins}</b></span><i>FINAL</i><span>${multiplayer ? "RIVAL" : "ASH"} <b>${rivalWins}</b></span></div><div class="duel-actions">${canRematch ? `<button id="series-rematch" class="primary big" data-autofocus>REMATCH SERIES</button>` : ""}<button id="series-return" class="outline">${multiplayer ? "RETURN TO LOBBY" : "CHOOSE ANOTHER MODE"}</button></div></section>`);
 }
+
 
 function layout(content: string) {
-  const navButton = (target: Page, label: string) => `<button data-page="${target}"${page === target ? " aria-current=\"page\"" : ""}>${label}</button>`;
-  return `<main class="shell site-shell">
-    <header class="masthead"><button class="brand" data-page="home" aria-label="High Noon Showdown home"><span>HN</span><b>HIGH NOON</b><em>SHOWDOWN</em></button><nav aria-label="Primary navigation">${navButton("home", "HOME")}${navButton("mode-select", "PLAY")}${navButton("multiplayer", "MULTIPLAYER")}${navButton("profile", "PROFILE")}<button id="sound-toggle" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}"><span aria-hidden="true">&#9835;</span></button>${navButton("how-to", "HOW TO PLAY")}</nav></header>
+  const navButton = (target: Page, label: string, extra = "") => `<button class="nav-link${extra}" data-page="${target}"${page === target ? " aria-current=\"page\"" : ""}>${label}</button>`;
+  return `<main class="shell site-shell page-${page}">
+    <header class="masthead"><button class="brand" data-page="home" aria-label="High Noon Showdown title screen">${star(18)}<span class="brand-text"><b>HIGH NOON</b><em>SHOWDOWN</em></span></button><nav aria-label="Primary navigation">${navButton("mode-select", "PLAY")}${navButton("multiplayer", "ONLINE")}${navButton("profile", "PROFILE")}${navButton("how-to", "RULES", " nav-wide")}<button id="sound-toggle" class="nav-link sound" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></nav></header>
     ${content}
-    <footer><span>ORIGINAL WESTERN DUEL GAME</span><span>ONE BELL. ONE SHOT.</span><span>VERSION ${appVersion}</span></footer>
+    <footer><span>HIGH NOON SHOWDOWN</span><span class="pad-legend">${hint("ESC · BACK", "", `${glyph("b")} BACK · ${glyph("start")} MENU`)}</span><span>v${appVersion}</span></footer>
   </main>`;
 }
-
 function fullscreenButton() {
   const isFullscreen = document.fullscreenElement !== null;
   return `<button id="fullscreen-toggle" class="outline fullscreen-toggle" aria-pressed="${isFullscreen}">${isFullscreen ? "EXIT FULL SCREEN" : "FULL SCREEN"}</button>`;
@@ -177,11 +190,29 @@ function toggleFullscreen() {
   }
 }
 
-function homeView() {
-  return layout(`<section class="hero"><div class="sun"></div><div class="mesa mesa-far"></div><div class="mesa mesa-near"></div><div class="dust"></div><div class="hero-copy"><p class="eyebrow">A QUICK-DRAW DUEL AT SUNSET</p><h1>HIGH NOON<br><i>SHOWDOWN</i></h1><div class="hero-actions"><div class="hero-primary-actions"><button class="primary" data-page="mode-select">PLAY VS AI</button><button class="primary" data-page="multiplayer">MULTIPLAYER</button></div><button class="outline hero-how-to" data-page="how-to">HOW TO PLAY</button></div></div><p class="corner-note">NO EXTERNAL ASSETS<br>ORIGINAL FRONTIER TALE</p></section>
-  <section class="home-cards home-dispatch"><article><p class="eyebrow">THE BOARD</p><h2>Pick your test.</h2><p>Draw fast, type under pressure, trace a trail, break bottles, or settle it with Rock Paper Scissors.</p><button class="text-button" data-page="mode-select">VIEW AI MODES</button></article><article><p class="eyebrow">THE STREET</p><h2>Face a real rival.</h2><p>Use a private room for friends or enter Casual Quick Game to find another gunslinger.</p><button class="text-button" data-page="multiplayer">ENTER MULTIPLAYER</button></article><article><p class="eyebrow">YOUR LEGEND</p><h2>${profile.title}</h2><p>Build streaks, earn badges, and challenge the Ghost with the best draw this browser has recorded.</p><button class="text-button" data-page="profile">VIEW PROFILE</button></article></section>`);
-}
 
+function homeView() {
+  return `<main class="title-screen">
+    <div class="title-art">${westernScene("title")}</div>
+    <div class="title-shade"></div>
+    <header class="title-top"><span>v${appVersion}</span><button id="sound-toggle" class="nav-link sound" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></header>
+    <section class="title-center">
+      ${logo("big")}
+      <p class="title-tag">One bell. One shot. Seven ways to settle it.</p>
+      <nav class="title-menu" aria-label="Main menu">
+        <button class="play-button" data-page="mode-select" data-autofocus>PLAY</button>
+        <div class="title-links">
+          <button class="menu-link" data-page="multiplayer">ONLINE DUEL</button>
+          <button class="menu-link" id="home-iron-yard">IRON YARD</button>
+          <button class="menu-link" data-page="profile">PROFILE</button>
+          <button class="menu-link" data-page="how-to">HOW TO PLAY</button>
+        </div>
+      </nav>
+      <p class="title-hint">${hint("PRESS ENTER TO PLAY", "TAP PLAY", `PRESS ${glyph("a")} TO PLAY`)}</p>
+    </section>
+    <footer class="title-foot"><span><b>${escapeHtml(profile.displayName)}</b> ${profile.title}</span><span><b>${stats.wins}</b>W <b>${stats.losses}</b>L</span><span>BEST <b>${stats.best ? `${stats.best} MS` : "--"}</b></span><span>STREAK <b>${profile.winStreak}</b></span></footer>
+  </main>`;
+}
 function profileView() {
   const rows = Object.entries(profile.modes).map(([gameMode, value]) => {
     const modeStats = value!;
@@ -190,14 +221,37 @@ function profileView() {
   return layout(`<section class="page-header"><p class="eyebrow">LOCAL PLAYER PROFILE</p><h1>${profile.title}</h1><p>Your profile stays on this device. No account or personal information is required.</p></section><section class="profile-card"><form id="profile-form"><label for="display-name">DISPLAY NAME <input id="display-name" maxlength="24" value="${escapeHtml(profile.displayName)}" autocomplete="nickname" /></label><button class="primary">SAVE NAME</button></form><div class="profile-stats"><div><span>WIN STREAK</span><b>${profile.winStreak}</b></div><div><span>BEST STREAK</span><b>${profile.bestWinStreak}</b></div><div><span>CAREER</span><b>${stats.wins} W / ${stats.losses} L</b></div></div><p class="eyebrow">BADGES</p><p class="badges">${profile.badges.length ? profile.badges.map(badge => `<span>${badge}</span>`).join("") : "Earn your first win to pin a badge here."}</p></section><section class="profile-history"><h2>Mode Record</h2><table><thead><tr><th>MODE</th><th>PLAYED</th><th>W / L</th><th>BEST DRAW</th></tr></thead><tbody>${rows}</tbody></table></section>`);
 }
 
+
+const drawControls: [string, string, string] = ["SPACE OR CLICK", "TAP THE STREET", `${glyph("a")} OR ${glyph("rt")}`];
+const modeInfo: { id: GameMode; name: string; tag: string; desc: string; controls: [string, string, string]; difficulty: boolean }[] = [
+  { id: "original-quick-draw", name: "Quick Draw", tag: "Wait for the bell. Fire once.", desc: "Hands still until DRAW! hits the street, then shoot before Ash does. Fire early and the round is lost.", controls: drawControls, difficulty: true },
+  { id: "word-duel", name: "Word Duel", tag: "Call it faster than Ash.", desc: "After a random wait the call appears: SHOOT, DRAW or POW. Type it exactly and send it.", controls: ["TYPE IT + ENTER", "TYPE IT + DONE", `PICK THE CALL ${glyph("x")} ${glyph("y")} ${glyph("b")}`], difficulty: true },
+  { id: "trail-trace", name: "Trail Trace", tag: "Ride the trail by hand.", desc: "Hold on the start marker and follow the trail to the flag. How far you get and how close you stay make your score.", controls: ["HOLD MOUSE + DRAG", "DRAG ONE FINGER", `${glyph("ls")} MOVE · HOLD ${glyph("a")} DRAW`], difficulty: true },
+  { id: "bottle-shot", name: "Bottle Shot", tag: "Thirty seconds on the fence.", desc: "Six bottles every 1.5 seconds. Green and blue are +10. Red bottles and wild shots cost 10.", controls: ["CLICK BOTTLES", "TAP BOTTLES", `${glyph("rs")} AIM · ${glyph("a")} FIRE`], difficulty: true },
+  { id: "rock-paper-scissors", name: "Rock Paper Scissors", tag: "Best of five, hands hidden.", desc: "Both of you throw at once. First to three rounds takes the match. Seven seconds per throw.", controls: ["CLICK, OR KEYS 1 2 3", "TAP A SIGN", `${glyph("x")} ROCK ${glyph("y")} PAPER ${glyph("b")} SCISSORS`], difficulty: true },
+  { id: "ghost-challenge", name: "Ghost Challenge", tag: "Race your own best draw.", desc: `Your fastest recorded draw stands in the street. Beat it to set a new record. No record yet? Beat the ${ghostStarterTargetMs} MS starter.`, controls: drawControls, difficulty: false },
+  { id: "showdown-series", name: "Showdown Series", tag: "Five random duels. First to three.", desc: "Ash deals a random duel each round. First to three round wins owns the street.", controls: ["MOUSE + KEYBOARD", "TOUCH", "FULL CONTROLLER"], difficulty: true },
+  { id: "arena-skirmish", name: "Iron Yard", tag: "5v5 tactical shooter.", desc: "A CS-style 5v5 bomb defusal shooter against bots: buy rounds, plant or defuse, four maps including Sandstone.", controls: ["WASD + MOUSE", "ON-SCREEN STICKS", "CONTROLLER"], difficulty: false },
+];
 function modeSelectView() {
-  const selectedMode = (value: GameMode) => mode === value ? " data-selected=\"true\"" : "";
-  const selectedDifficulty = (value: AiDifficulty) => aiDifficulty === value ? " data-selected=\"true\" aria-pressed=\"true\"" : " aria-pressed=\"false\"";
-  return layout(`<section class="page-header"><p class="eyebrow">PLAY VS AI</p><h1>Choose Your Duel</h1><p>Choose an original duel and Ash Mercer's ability. Quick Draw and Word Duel retain their unpredictable wait.</p></section><section class="mode-cards"><article${selectedMode("original-quick-draw")}><p class="eyebrow">MODE 01</p><h2>Original Quick Draw</h2><p>Wait for DRAW!, then shoot once with a click, tap, or Space. Fastest reaction wins.</p><button class="outline" data-mode="original-quick-draw">${mode === "original-quick-draw" ? "SELECTED" : "SELECT QUICK DRAW"}</button></article><article${selectedMode("word-duel")}><p class="eyebrow">MODE 02</p><h2>Word Duel</h2><p>Wait for the signal, then type the one word shown: SHOOT, DRAW, or POW. Exact spelling wins the draw.</p><button class="outline" data-mode="word-duel">${mode === "word-duel" ? "SELECTED" : "SELECT WORD DUEL"}</button></article><article${selectedMode("trail-trace")}><p class="eyebrow">MODE 03</p><h2>Trail Trace</h2><p>Hold a mouse, finger, or pen on the canvas and follow the winding trail. Progress and line accuracy set your score.</p><button class="outline" data-mode="trail-trace">${mode === "trail-trace" ? "SELECTED" : "SELECT TRAIL TRACE"}</button></article></section><section class="difficulty-select" aria-labelledby="difficulty-title"><p class="eyebrow">ASH MERCER'S ABILITY</p><h2 id="difficulty-title">Choose Difficulty</h2><p>For Trail Trace, difficulty changes Ash's simulated tracing score. For the other duels, it changes reaction time.</p><div class="difficulty-options"><button data-ai-difficulty="easy"${selectedDifficulty("easy")}><b>EASY</b><span>Forgiving trail or slow draw</span></button><button data-ai-difficulty="normal"${selectedDifficulty("normal")}><b>NORMAL</b><span>Town-standard rival</span></button><button data-ai-difficulty="hard"${selectedDifficulty("hard")}><b>HARD</b><span>Precise trail or fast draw</span></button></div><button class="primary start-ai-duel" id="start-ai-duel">PLAY ${mode === "trail-trace" ? "TRAIL TRACE" : mode === "word-duel" ? "WORD DUEL" : "QUICK DRAW"} · ${aiDifficulty.toUpperCase()}</button></section>`);
+  const info = modeInfo.find(item => item.id === mode) ?? modeInfo[0]!;
+  const record = profile.modes[mode];
+  const difficulty = (value: AiDifficulty, label: string) => `<button class="seg" data-ai-difficulty="${value}" aria-pressed="${aiDifficulty === value}"${aiDifficulty === value ? " data-selected=\"true\"" : ""}>${label}</button>`;
+  const list = modeInfo.map((item, index) => `<button class="mode-item${item.id === "arena-skirmish" ? " mode-item-yard" : ""}" data-mode="${item.id}" aria-pressed="${mode === item.id}"${mode === item.id ? " data-autofocus" : ""}><span class="mode-num">${String(index + 1).padStart(2, "0")}</span>${modeIcon(item.id)}<span class="mode-text"><span class="mode-name">${item.name}</span><span class="mode-tag">${item.tag}</span></span></button>`).join("");
+  return layout(`<section class="select-screen"><div class="select-head"><p class="eyebrow">PLAY VS ASH MERCER</p><h1>Choose your duel</h1></div>
+    <div class="select-grid"><div class="mode-list">${list}</div>
+    <aside class="mode-detail" aria-live="polite"><div class="detail-top">${modeIcon(info.id)}<div><p class="eyebrow">${mode === "arena-skirmish" ? "SEPARATE FPS MODE" : "SELECTED DUEL"}</p><h2>${info.name}</h2></div></div>
+      <p class="detail-desc">${info.desc}</p>
+      <div class="detail-controls"><span class="eyebrow">CONTROLS</span>${hint(...info.controls)}</div>
+      ${record ? `<p class="detail-record">YOUR RECORD <b>${record.wins}–${record.losses}</b>${record.bestReactionMs ? ` · BEST <b>${record.bestReactionMs} MS</b>` : ""}</p>` : ""}
+      ${info.difficulty ? `<div class="difficulty"><span class="eyebrow">ASH'S HAND</span><div class="seg-group" role="group" aria-label="Difficulty">${difficulty("easy", "EASY")}${difficulty("normal", "NORMAL")}${difficulty("hard", "HARD")}</div></div>` : mode === "ghost-challenge" ? `<p class="detail-record">GHOST TARGET <b>${stats.best ?? ghostStarterTargetMs} MS</b>${stats.best ? "" : " · STARTER"}</p>` : ""}
+      <button class="primary big start-ai-duel" id="start-ai-duel">${mode === "arena-skirmish" ? "ENTER IRON YARD" : `PLAY ${info.name.toUpperCase()}`}</button>
+      <p class="detail-hint">${hint("ENTER TO START", "", `${glyph("start")} START · ${glyph("b")} BACK`)}</p>
+    </aside></div></section>`);
 }
 
 function traceView(seed: number, title: string, prompt: string, result?: string, disabled = false, start = false) {
-  return layout(`<section class="trace-game"><div class="trace-heading"><p class="eyebrow">${title}</p><h1>${result ?? "TRACE THE TRAIL"}</h1><p>${prompt}</p></div><canvas id="trail-canvas" class="trail-canvas" aria-label="Trace the glowing winding trail" data-seed="${seed}" ${disabled ? "data-disabled=true" : ""}></canvas><p class="trace-hint">PRESS, HOLD, AND FOLLOW THE GOLD LINE. RELEASE TO SUBMIT.</p>${start ? `<button id="shot-button" class="primary">START TRAIL</button>` : ""}${fullscreenButton()}</section>`);
+  return layout(`<section class="trace-game game-card"><div class="game-head"><p class="eyebrow">${title}</p><h1>${result ?? (disabled ? "TRAIL TRACE" : "TRACE THE TRAIL")}</h1><p class="game-prompt">${prompt}</p>${traceNotice ? `<p class="notice" role="alert">${traceNotice}</p>` : ""}</div><div class="canvas-wrap"><canvas id="trail-canvas" class="trail-canvas" aria-label="Trace the winding trail" data-seed="${seed}" ${disabled ? "data-disabled=true" : ""}></canvas></div><div class="dock">${start ? `<button id="shot-button" class="primary big" data-autofocus>START TRAIL</button>` : ""}<p class="trace-hint">${hint("HOLD THE MOUSE ON THE START MARKER, FOLLOW THE TRAIL, RELEASE AT THE FLAG", "PUT A FINGER ON THE START MARKER, DRAG TO THE FLAG, LIFT", `${glyph("ls")} MOVE · HOLD ${glyph("a")} OR ${glyph("rt")} TO DRAW · RELEASE AT THE FLAG`)}</p>${fullscreenButton()}</div></section>`);
 }
 
 function bottleShotView(seed: number, startAt: number | undefined, endAt: number | undefined, title: string, score: number, opponentScore?: number, result?: string, submitted = false) {
@@ -208,11 +262,23 @@ function bottleShotView(seed: number, startAt: number | undefined, endAt: number
   const bottles = !waiting && !ended && waveIndex >= 0 ? createBottleSchedule(seed).slice(waveIndex * bottlesPerWave, (waveIndex + 1) * bottlesPerWave) : [];
   const seconds = endAt ? Math.max(0, Math.ceil((endAt - now) / 1000)) : 30;
   const seriesControl = title.startsWith("LIVE") && multiplayerRoom?.mode === "showdown-series" && result ? multiplayerRoom.roundState.round?.winner === "tie" ? " Tie round: the host retains control for the replay." : canStartMultiplayerRound() ? " You won the prior round, so you control the next round." : " The prior-round winner controls the next round." : "";
-  const prompt = result ? `You scored ${score}; ${opponentScore === undefined ? "Ash" : "your rival"} scored ${opponentScore ?? 0}.${seriesControl}` : waiting ? "Get set. The shared bottle run starts together." : ended ? (submitted ? "Score sent. Waiting for the host to settle the round." : "Time is up. Sending your score.") : "Shoot green and blue bottles for +10. Red bottles and empty-range shots cost 10. Each bottle breaks after one hit.";
-  const bottleButtons = bottles.filter(target => !bottleHitIds.has(target.id)).map(target => `<button class="bottle bottle-${target.kind}" data-bottle-id="${target.id}" style="left:${target.x}%;top:${target.y}%" aria-label="Shoot ${target.kind} bottle">${target.kind === "red" ? "-10" : "+10"}</button>`).join("");
-  return layout(`<section class="bottle-game"><div class="bottle-heading"><p class="eyebrow">${title}</p><h1>${result ?? (waiting ? "GET READY" : ended ? "TIME" : "BOTTLE SHOT")}</h1><p>${prompt}</p></div><div class="bottle-stats"><span><b>${seconds}</b> SEC</span><span><b>${score}</b> SCORE</span><span>GREEN / BLUE <b>+10</b></span><span>RED / MISS <b>-10</b></span></div><div class="bottle-range" aria-live="polite">${bottleButtons}</div><p class="trace-hint">${waiting ? "SIX TARGETS APPEAR ON THE BELL." : "TAP OR CLICK A BOTTLE ONCE. EMPTY-RANGE SHOTS COST 10. SIX TARGETS CHANGE EVERY 1.5 SECONDS."}</p>${startAt === undefined ? `<button id="shot-button" class="primary">START BOTTLE SHOT</button>` : result ? `<div class="duel-actions">${title.startsWith("LIVE") && canStartMultiplayerRound() ? `<button id="next-round" class="primary">NEXT ROUND</button>` : ""}${title.startsWith("LIVE") ? `<button id="leave-duel" class="outline">LEAVE ROOM</button>` : ""}</div>` : ""}${fullscreenButton()}</section><section class="scoreboard"><div><span>YOUR SCORE</span><b>${score}</b></div><div><span>${opponentScore === undefined ? "TARGET" : "RIVAL SCORE"}</span><b>${opponentScore ?? "--"}</b></div><div><span>ROUND TIME</span><b>30 SEC</b></div><div><span>MODE</span><b>BOTTLE SHOT</b></div></section>`);
+  const prompt = result ? `You scored ${score}; ${opponentScore === undefined ? "Ash" : "your rival"} scored ${opponentScore ?? 0}.${seriesControl}` : waiting ? "Get set. Bottles go up on the bell." : ended ? (submitted ? "Score sent. Waiting for the host to settle the round." : "Time. Counting bottles.") : startAt === undefined ? "Green and blue +10. Red bottles and wild shots −10. Thirty seconds." : "";
+  const bottleButtons = bottles.filter(target => !bottleHitIds.has(target.id)).map(target => `<button class="bottle bottle-${target.kind}" data-bottle-id="${target.id}" style="left:${target.x}%;top:${target.y}%" aria-label="Shoot ${target.kind} bottle">${bottleSvg(target.kind)}</button>`).join("");
+  const count = waiting && startAt ? Math.ceil((startAt - now) / 1000) : 0;
+  const timePct = endAt && startAt ? Math.max(0, Math.min(100, (endAt - Math.max(now, startAt)) / (endAt - startAt) * 100)) : 100;
+  return layout(`<section class="bottle-game game-card" data-state="${result ? "result" : waiting ? "waiting" : ended ? "ended" : startAt === undefined ? "menu" : "playing"}"><div class="game-head"><p class="eyebrow">${title}</p><h1>${result ?? (waiting ? "GET READY" : ended ? "TIME" : "BOTTLE SHOT")}</h1>${prompt ? `<p class="game-prompt">${prompt}</p>` : ""}</div><div class="bottle-stats"><span class="stat-time"><b>${seconds}</b>SEC</span><span class="stat-score"><b>${score}</b>SCORE</span>${opponentScore !== undefined ? `<span><b>${opponentScore}</b>${title.startsWith("LIVE") ? "RIVAL" : "ASH"}</span>` : ""}<i class="time-bar" style="--pct:${timePct}%"></i></div><div class="bottle-range" aria-live="polite"><div class="fence"></div>${bottleButtons}${count ? `<div class="countdown" aria-live="assertive">${count}</div>` : ""}</div><div class="dock"><p class="trace-hint">${hint("CLICK A BOTTLE · MISSES COST 10", "TAP A BOTTLE · MISSES COST 10", `${glyph("rs")} OR ${glyph("ls")} AIM · ${glyph("a")} / ${glyph("rt")} FIRE`)}</p>${startAt === undefined ? `<button id="shot-button" class="primary big" data-autofocus>START BOTTLE SHOT</button>` : result ? `<div class="duel-actions">${title.startsWith("LIVE") && canStartMultiplayerRound() ? `<button id="next-round" class="primary">NEXT ROUND</button>` : ""}${title.startsWith("LIVE") ? `<button id="leave-duel" class="outline">LEAVE ROOM</button>` : ""}</div>` : ""}${fullscreenButton()}</div></section>`);
 }
 
+function duelStage(options: { phase: string; outcome?: string; ghost?: boolean; eyebrow: string; label: string; prompt: string; extras?: string; action: string }) {
+  return `<section class="duel stage${options.ghost ? " ghost-duel" : ""}" data-phase="${options.phase}" data-result="${options.outcome ?? ""}"><div class="stage-art">${westernScene("duel")}</div><div class="stage-hud"><p class="eyebrow">${options.eyebrow}</p><h1 class="signal" data-len="${options.label.length > 8 ? "long" : "short"}">${options.label}</h1><p class="duel-prompt" aria-live="assertive">${options.prompt}</p>${options.extras ?? ""}</div></section><section class="dock duel-dock">${options.action}<div class="dock-row">${fullscreenButton()}</div></section>`;
+}
+function wordEntry(disabled = false, live = false) {
+  return `<form id="word-form" class="word-entry"><label for="word-input">TYPE THE CALL</label><div class="word-row"><input id="word-input" autocomplete="off" autocapitalize="characters" autocorrect="off" inputmode="text" spellcheck="false" enterkeyhint="send" placeholder="${round.mode === "word-duel" && round.phase === "waiting" ? "STEADY…" : "TYPE IT"}" ${disabled ? "disabled" : ""} aria-label="Type the ${live ? "shared " : ""}signal word and press Enter" /><button class="primary" type="submit" ${disabled ? "disabled" : ""}>SEND</button></div></form><div class="word-choices" aria-label="Pick the call">${wordChoiceButtons()}</div><p class="key-hint">${hint("TYPE THE WORD, PRESS ENTER", "TAP THE BOX, TYPE THE WORD, PRESS SEND", `PICK THE MATCHING CALL · WRONG PICK LOCKS YOU OUT 0.7 S`)}</p>`;
+}
+function wordChoiceButtons() {
+  const buttons: ("x" | "y" | "b")[] = ["x", "y", "b"];
+  return wordChoices.length ? wordChoices.map((word, index) => `<button type="button" class="word-choice" data-word-choice="${word}">${glyph(buttons[index]!)}<b>${word}</b></button>`).join("") : "";
+}
 function gameView() {
   if (multiplayerRoom?.status === "playing" && multiplayerRoom.roundState.round) return multiplayerGameView();
   if (mode === "arena-skirmish") return layout(arenaView());
@@ -221,8 +287,8 @@ function gameView() {
   if (round.mode === "rock-paper-scissors") return rpsView(round.playerChoice, round.opponentChoice, round.result, `ROCK PAPER SCISSORS · ${aiDifficulty.toUpperCase()}`, [seriesPlayerWins, seriesOpponentWins], round.decisionEndsAt, round.number, seriesPlayerWins === 3 || seriesOpponentWins === 3);
   if (round.mode === "trail-trace") {
     const result = round.result;
-    const prompt = result ? `${result.message} You ${round.playerScore} points. Ash ${result.opponentReactionMs} points.` : "Start at the left marker, keep your pointer near the trail, and reach its far end.";
-    return traceView(round.pathSeed, `TRAIL TRACE · ${aiDifficulty.toUpperCase()} · ROUND ${String(round.number || 1).padStart(2, "0")}`, prompt, result?.outcome === "win" ? "YOU WIN" : result ? "ASH TAKES IT" : undefined, Boolean(result) || round.phase === "menu", round.phase === "menu" || round.phase === "result");
+    const prompt = result ? `${result.message} You ${round.playerScore} points · Ash ${result.opponentReactionMs} points.` : round.phase === "menu" ? "Start on the left marker, stay close to the trail and reach the flag. Reach the end with 55% accuracy for a valid score." : "Start on the left marker and ride it to the flag.";
+    return traceView(round.pathSeed, `TRAIL TRACE · ${aiDifficulty.toUpperCase()} · ROUND ${String(round.number || 1).padStart(2, "0")}`, prompt, result?.outcome === "win" ? "YOU WIN" : result ? "ASH TAKES IT" : undefined, Boolean(result) || round.phase === "menu", round.phase === "menu");
   }
   if (round.mode === "bottle-shot") {
     const result = round.result;
@@ -231,27 +297,37 @@ function gameView() {
   const result = round.result;
   const phase = round.phase;
   const wordMode = round.mode === "word-duel";
-  const quickDrawMode = round.mode === "original-quick-draw" || round.mode === "ghost-challenge";
   const ghostMode = round.mode === "ghost-challenge";
+  const quickDrawMode = round.mode === "original-quick-draw" || ghostMode;
   const ghostRecord = stats.best;
   const ghostTarget = round.opponentReactionMs ?? ghostRecord ?? ghostStarterTargetMs;
   const word = round.mode === "word-duel" ? round.word : undefined;
-  const label = phase === "waiting" ? "WAIT" : wordMode && phase === "word" ? word! : quickDrawMode && phase === "draw" ? "DRAW!" : result ? result.outcome.toUpperCase().replace("-", " ") : "THE STREET IS QUIET";
-  const prompt = phase === "waiting" ? ghostMode ? `Wait for DRAW!. Beat ${ghostTarget} MS; an early action loses.` : "Wait for the signal. An early action loses the round." : wordMode && phase === "word" ? "Type the word exactly, then press Enter." : quickDrawMode && phase === "draw" ? ghostMode ? `DRAW! Beat your ${ghostRecord === null ? "starter" : "personal-best"} target of ${ghostTarget} MS.` : "DRAW! Shoot once before Ash reacts." : result ? ghostMode ? result.outcome === "win" ? `NEW GHOST RECORD: ${result.reactionMs} MS. Your next target is faster.` : result.outcome === "false-start" ? "False start. Your Ghost does not draw before the bell." : `Your Ghost held at ${ghostTarget} MS. Beat it to set the next record.` : result.message : ghostMode ? ghostRecord === null ? `No Ghost record yet. Beat the approachable ${ghostStarterTargetMs} MS starter target; your first success becomes your record.` : `Your Ghost target is your ${ghostRecord} MS personal best. Beat it to set a new record.` : "Face the challenger when you are ready.";
-  const button = phase === "menu" ? "START DUEL" : phase === "result" ? "REMATCH" : quickDrawMode && phase === "draw" ? "SHOOT" : "FIRE";
-  const action = phase === "waiting" ? `<p class="waiting-note">${quickDrawMode && mobileQuickDrawWait() ? "WAIT FOR DRAW!" : "SIGNAL INCOMING"}</p>` : wordMode && phase === "word" ? `<form id="word-form" class="word-entry"><label for="word-input">TYPE THE SIGNAL</label><input id="word-input" autocomplete="off" autocapitalize="off" inputmode="text" spellcheck="false" enterkeyhint="done" aria-label="Type the signal word and press Enter" /></form>` : `<button id="shot-button" class="primary shot-button">${button}</button><p class="key-hint">CLICK / TAP / <kbd>SPACE</kbd></p>`;
-  return layout(`<section class="duel${ghostMode ? " ghost-duel" : ""}" data-phase="${phase}" data-result="${result?.outcome ?? ""}"><div class="duel-sky"><div class="duel-sun"></div><div class="cloud cloud-one"></div><div class="cloud cloud-two"></div></div><div class="horizon"></div><div class="street"></div><div class="opponent" aria-hidden="true"><span class="hat"></span><span class="head"></span><span class="torso"></span><span class="arm"></span></div><div class="gunslinger" aria-hidden="true"><span class="player-hat"></span><span class="player-body"></span><span class="hand"><i class="revolver"><b></b></i></span><span class="holster"></span><span class="flash"></span></div><div class="duel-panel"><p class="eyebrow">${ghostMode ? "BEAT YOUR BEST · GHOST CHALLENGE" : quickDrawMode ? "ORIGINAL QUICK DRAW" : "WORD DUEL"} · ${ghostMode ? "AI ONLY" : aiDifficulty.toUpperCase()} · ROUND ${String(round.number || 1).padStart(2, "0")}</p><h1>${label}</h1><p class="duel-prompt" aria-live="assertive">${prompt}</p>${ghostMode ? `<p class="ghost-target">${ghostRecord === null ? "STARTER TARGET" : "YOUR BEST"} <b>${ghostTarget} MS</b></p>` : ""}${result ? `<div class="scoreline"><span>YOU ${result.reactionMs ? `${result.reactionMs} MS` : "EARLY"}</span><span>${ghostMode ? "GHOST TARGET" : "RIVAL"} ${result.opponentReactionMs} MS</span></div>` : ""}<div class="duel-controls">${action}${fullscreenButton()}</div></div></section><section class="scoreboard"><div><span>WINS</span><b>${stats.wins}</b></div><div><span>LOSSES</span><b>${stats.losses}</b></div><div><span>${ghostMode ? "GHOST RECORD" : "LOCAL BEST"}</span><b>${ghostMode ? (ghostRecord === null ? "--" : `${ghostRecord} MS`) : stats.best ? `${stats.best} MS` : "--"}</b></div><div><span>${ghostMode ? "TARGET" : "DIFFICULTY"}</span><b>${ghostMode ? `${ghostTarget} MS` : aiDifficulty.toUpperCase()}</b></div></section>`);
+  const rival = ghostMode ? "GHOST" : "ASH";
+  const label = phase === "waiting" ? "STEADY" : wordMode && phase === "word" ? word! : quickDrawMode && phase === "draw" ? "DRAW!" : result ? (result.outcome === "win" ? "YOU WIN" : result.outcome === "false-start" ? "TOO EARLY" : `${rival} WINS`) : ghostMode ? "BEAT YOUR GHOST" : wordMode ? "WORD DUEL" : "QUICK DRAW";
+  const prompt = phase === "waiting" ? (wordMode ? "Watch for the call. Have the box ready." : "Hands off. Any shot before DRAW! loses.") : wordMode && phase === "word" ? "Type it exactly. Send it." : quickDrawMode && phase === "draw" ? "" : result ? ghostMode ? result.outcome === "win" ? `New record: ${result.reactionMs} ms. The Ghost just got faster.` : result.outcome === "false-start" ? "False start. Your Ghost never draws before the bell." : `Your Ghost held at ${ghostTarget} ms.` : result.message : ghostMode ? ghostRecord === null ? `No record yet. Beat the ${ghostStarterTargetMs} ms starter and it becomes your Ghost.` : `Your Ghost draws in ${ghostRecord} ms. Beat it.` : wordMode ? "When the call appears, type it and send it before Ash fires." : "Wait for the bell. Shoot once. Fastest hand wins.";
+  const extras = result ? `<p class="chip result-chip">YOU <b>${result.reactionMs ? `${result.reactionMs} MS` : result.outcome === "false-start" ? "EARLY" : "NO SHOT"}</b> · ${rival} <b>${result.opponentReactionMs} MS</b></p>` : ghostMode && phase === "menu" ? `<p class="chip">${ghostRecord === null ? "STARTER TARGET" : "YOUR BEST"} <b>${ghostTarget} MS</b></p>` : "";
+  const trigger = (text: string) => `<button id="shot-button" class="primary big trigger" data-autofocus>${text}</button>`;
+  const action = phase === "menu" ? `${trigger("START DUEL")}<p class="key-hint">${hint("SPACE OR CLICK TO BEGIN", "TAP TO BEGIN", `${glyph("a")} TO BEGIN`)}</p>`
+    : wordMode && (phase === "waiting" || phase === "word") ? wordEntry()
+    : phase === "waiting" ? `<p class="waiting-note">HANDS OFF · WAIT FOR DRAW!</p><p class="key-hint">${hint("SPACE / CLICK AFTER DRAW!", "TAP THE STREET AFTER DRAW!", `${glyph("a")} / ${glyph("rt")} AFTER DRAW!`)}</p>`
+    : quickDrawMode && phase === "draw" ? `${trigger("FIRE")}<p class="key-hint">${hint("SPACE / CLICK", "TAP ANYWHERE ON THE STREET", `${glyph("a")} / ${glyph("rt")}`)}</p>` : "";
+  const eyebrow = `${ghostMode ? "GHOST CHALLENGE" : quickDrawMode ? "QUICK DRAW" : "WORD DUEL"} · ${ghostMode ? `TARGET ${ghostTarget} MS` : aiDifficulty.toUpperCase()} · ROUND ${String(round.number || 1).padStart(2, "0")}`;
+  return layout(`${duelStage({ phase, outcome: result?.outcome, ghost: ghostMode, eyebrow, label, prompt, extras, action })}<section class="scoreboard"><div><span>WINS</span><b>${stats.wins}</b></div><div><span>LOSSES</span><b>${stats.losses}</b></div><div><span>${ghostMode ? "GHOST" : "BEST DRAW"}</span><b>${ghostRecord === null ? "--" : `${ghostRecord} MS`}</b></div><div><span>STREAK</span><b>${profile.winStreak}</b></div></section>`);
 }
 
 function rpsView(playerChoice?: RpsChoice, opponentChoice?: RpsChoice, result?: DuelResult, title = "ROCK PAPER SCISSORS", seriesScore = [seriesPlayerWins, seriesOpponentWins], decisionEndsAt?: number, roundNumber = round.number, matchWinner?: boolean, hostCanDeal = true, startsAt?: number) {
-  const seconds = decisionEndsAt ? Math.max(0, Math.ceil((decisionEndsAt - Date.now()) / 1000)) : 0;
+  const remaining = decisionEndsAt ? Math.max(0, decisionEndsAt - Date.now()) : 0;
+  const seconds = Math.ceil(remaining / 1000);
   const notStarted = startsAt !== undefined && Date.now() < startsAt;
-  const prompt = result ? (matchWinner ? `${result.message} ${result.outcome === "win" ? "You take the match." : "Your rival takes the match."}` : `${result.message} ${title.startsWith("SHOWDOWN") ? (result.outcome === "tie" ? "Tie round: the host retains control for the replay." : hostCanDeal ? "You won the prior round, so you control the next round." : "The prior-round winner controls the next round.") : title.startsWith("LIVE") ? "The host starts the next round." : "Start the next round."}`) : notStarted ? "Hold your sign. Both hands reveal on the shared bell." : playerChoice ? "Choice locked. Waiting for your rival to reveal." : "Choose simultaneously: Rock beats Scissors, Scissors beats Paper, Paper beats Rock.";
+  const prompt = result ? (matchWinner ? `${result.message} ${result.outcome === "win" ? "You take the match." : "Your rival takes the match."}` : `${result.message} ${title.startsWith("SHOWDOWN") ? (result.outcome === "tie" ? "Tie round: the host retains control for the replay." : hostCanDeal ? "You won the prior round, so you control the next round." : "The prior-round winner controls the next round.") : title.startsWith("LIVE") ? "The host starts the next round." : ""}`) : notStarted ? "Hold your sign. Both hands reveal on the shared bell." : playerChoice ? "Locked in. Waiting on your rival." : !decisionEndsAt ? "Rock beats scissors, scissors beats paper, paper beats rock. First to three." : "Throw before the clock runs out — no throw means rock.";
   const live = title.startsWith("LIVE") || title.startsWith("SHOWDOWN");
-  const actions = result ? (matchWinner && live ? `<button id="leave-duel" class="outline">LEAVE ROOM</button>` : live && !hostCanDeal ? `<p class="waiting-note">${title.startsWith("SHOWDOWN") ? "PRIOR-ROUND WINNER STARTS NEXT" : "HOST STARTS THE NEXT ROUND"}</p>` : `<button id="shot-button" class="primary">${matchWinner ? "PLAY NEW MATCH" : "NEXT ROUND"}</button>`) : !decisionEndsAt ? `<button id="shot-button" class="primary">START MATCH</button>` : `<div class="rps-actions">${(["rock", "paper", "scissors"] as RpsChoice[]).map(choice => `<button class="primary" data-rps-choice="${choice}" ${playerChoice || seconds === 0 || notStarted ? "disabled" : ""}>${choice.toUpperCase()}</button>`).join("")}</div>`;
-  return layout(`<section class="rps-game"><p class="eyebrow">${title} · ROUND ${String(roundNumber).padStart(2, "0")}</p><h1>${result ? (result.outcome === "tie" ? "TIE" : matchWinner ? (result.outcome === "win" ? "MATCH WON" : "MATCH LOST") : result.outcome === "win" ? "ROUND WON" : "ROUND LOST") : "MAKE YOUR SIGN"}</h1><div class="rps-choices"><div><span>YOUR CHOICE</span><b>${playerChoice?.toUpperCase() ?? "HIDDEN"}</b></div><div><span>RIVAL'S CHOICE</span><b>${result ? opponentChoice?.toUpperCase() : "HIDDEN"}</b></div></div><p class="duel-prompt">${prompt}</p>${!result ? `<p class="waiting-note">DECISION TIME: ${seconds} SEC</p>` : ""}${actions}${fullscreenButton()}</section><section class="scoreboard"><div><span>MATCH YOU</span><b>${seriesScore[0]}</b></div><div><span>MATCH RIVAL</span><b>${seriesScore[1]}</b></div><div><span>FIRST TO</span><b>3</b></div><div><span>ROUND</span><b>${roundNumber}</b></div></section>`);
+  const keys: Record<RpsChoice, [string, "x" | "y" | "b"]> = { rock: ["1", "x"], paper: ["2", "y"], scissors: ["3", "b"] };
+  const actions = result ? (matchWinner && live ? `<button id="leave-duel" class="outline">LEAVE ROOM</button>` : live && !hostCanDeal ? `<p class="waiting-note">${title.startsWith("SHOWDOWN") ? "PRIOR-ROUND WINNER STARTS NEXT" : "HOST STARTS THE NEXT ROUND"}</p>` : `<button id="shot-button" class="primary big" data-autofocus>${matchWinner ? "PLAY NEW MATCH" : "NEXT ROUND"}</button>`) : !decisionEndsAt ? `<button id="shot-button" class="primary big" data-autofocus>START MATCH</button>` : `<div class="rps-actions">${(["rock", "paper", "scissors"] as RpsChoice[]).map((choice, index) => `<button class="rps-button${playerChoice === choice ? " picked" : ""}" data-rps-choice="${choice}" ${index === 0 ? "data-autofocus" : ""} ${playerChoice || seconds === 0 || notStarted ? "disabled" : ""}>${rpsIcons[choice]}<b>${choice.toUpperCase()}</b><span class="hint-mini">${hint(keys[choice][0], "", glyph(keys[choice][1]))}</span></button>`).join("")}</div>`;
+  const card = (who: string, choice: RpsChoice | undefined, shown: boolean, win: boolean) => `<div class="rps-card${shown && choice ? " shown" : ""}${win ? " won" : ""}"><span>${who}</span>${shown && choice ? `${rpsIcons[choice]}<b>${choice.toUpperCase()}</b>` : `<i>?</i><b>${choice ? "LOCKED" : "…"}</b>`}</div>`;
+  const pips = (wins: number) => Array.from({ length: 3 }, (_, i) => `<i class="${i < wins ? "on" : ""}"></i>`).join("");
+  const heading = result ? (result.outcome === "tie" ? "TIE" : matchWinner ? (result.outcome === "win" ? "MATCH WON" : "MATCH LOST") : result.outcome === "win" ? "ROUND WON" : "ROUND LOST") : decisionEndsAt ? "THROW!" : "MAKE YOUR SIGN";
+  return layout(`<section class="rps-game game-card" data-result="${result?.outcome ?? ""}"><div class="game-head"><p class="eyebrow">${title} · ROUND ${String(roundNumber).padStart(2, "0")}</p><h1>${heading}</h1></div><div class="rps-score"><span>YOU</span><span class="pips">${pips(seriesScore[0]!)}</span><span class="vs">FIRST TO 3</span><span class="pips">${pips(seriesScore[1]!)}</span><span>${live ? "RIVAL" : "ASH"}</span></div><div class="rps-choices">${card("YOU", playerChoice, true, result?.outcome === "win")}${card(live ? "RIVAL" : "ASH", opponentChoice, Boolean(result), result?.outcome === "loss")}</div>${!result && decisionEndsAt ? `<div class="rps-timer"><i style="--pct:${Math.min(100, remaining / rpsDecisionMs * 100)}%"></i><b>${seconds}</b></div>` : ""}<p class="duel-prompt">${prompt}</p><div class="dock">${actions}${fullscreenButton()}</div></section>`);
 }
-
 function multiplayerGameView() {
   const room = multiplayerRoom!;
   const shared = room.roundState.round!;
@@ -291,10 +367,10 @@ function multiplayerGameView() {
     : waiting ? activeMode === "original-quick-draw" && mobileQuickDrawWait()
       ? `<p class="waiting-note">WAIT FOR DRAW!</p>`
       : `<button id="shot-button" class="outline mobile-wait-control" ${multiplayerActionBusy || mine ? "disabled" : ""}>FALSE START</button><p class="key-hint">EARLY ACTION LOSES</p>`
-    : activeMode === "word-duel" ? `<form id="word-form" class="word-entry"><label for="word-input">TYPE THE SIGNAL</label><input id="word-input" autocomplete="off" autocapitalize="off" inputmode="text" spellcheck="false" enterkeyhint="done" ${multiplayerActionBusy || mine ? "disabled" : ""} aria-label="Type the shared signal word and press Enter" /></form>`
-    : `<button id="shot-button" class="primary shot-button" ${multiplayerActionBusy || mine ? "disabled" : ""}>SHOOT</button><p class="key-hint">CLICK / TAP / <kbd>SPACE</kbd></p>`;
-  const resultRows = ended || mine || opponent ? `<div class="scoreline multiplayer-score"><span>YOU ${mine?.falseStart ? "EARLY" : mine ? `${mine.reactionMs} MS` : "--"}</span><span>RIVAL ${opponent?.falseStart ? "EARLY" : opponent ? `${opponent.reactionMs} MS` : "--"}</span></div>` : "";
-  return layout(`<section class="duel" data-phase="${waiting ? "waiting" : activeMode === "word-duel" ? "word" : "draw"}" data-result="${ended ? (won ? "win" : "loss") : ""}"><div class="duel-sky"><div class="duel-sun"></div><div class="cloud cloud-one"></div><div class="cloud cloud-two"></div></div><div class="horizon"></div><div class="street"></div><div class="opponent" aria-hidden="true"><span class="hat"></span><span class="head"></span><span class="torso"></span><span class="arm"></span></div><div class="gunslinger" aria-hidden="true"><span class="player-hat"></span><span class="player-body"></span><span class="hand"><i class="revolver"><b></b></i></span><span class="holster"></span><span class="flash"></span></div><div class="duel-panel"><p class="eyebrow">LIVE ${activeMode === "word-duel" ? "WORD DUEL" : "ORIGINAL QUICK DRAW"} · ROOM ${room.code}</p><h1>${label}</h1><p class="duel-prompt" aria-live="assertive">${prompt}</p>${resultRows}<div class="duel-controls">${action}${fullscreenButton()}</div></div></section><section class="scoreboard"><div><span>SERIES</span><b>${room.mode === "showdown-series" ? `${shared.seriesHostWins ?? 0} - ${shared.seriesGuestWins ?? 0}` : ended ? (won ? "WIN" : "LOSS") : "LIVE"}</b></div><div><span>YOUR REACTION</span><b>${mine?.falseStart ? "EARLY" : mine ? `${mine.reactionMs} MS` : "--"}</b></div><div><span>RIVAL REACTION</span><b>${opponent?.falseStart ? "EARLY" : opponent ? `${opponent.reactionMs} MS` : "--"}</b></div><div><span>ROOM</span><b>${room.code}</b></div></section>`);
+    : activeMode === "word-duel" ? wordEntry(multiplayerActionBusy || Boolean(mine), true)
+    : `<button id="shot-button" class="primary big trigger" data-autofocus ${multiplayerActionBusy || mine ? "disabled" : ""}>FIRE</button><p class="key-hint">${hint("SPACE / CLICK", "TAP FIRE", `${glyph("a")} / ${glyph("rt")}`)}</p>`;
+  const resultRows = ended || mine || opponent ? `<div class="readout"><div class="${won ? "won" : ""}"><span>YOU</span><b>${mine?.falseStart ? "EARLY" : mine ? `${mine.reactionMs}<small>MS</small>` : "--"}</b></div><i>VS</i><div class="${ended && !won && shared.winner !== "tie" ? "won" : ""}"><span>RIVAL</span><b>${opponent?.falseStart ? "EARLY" : opponent ? `${opponent.reactionMs}<small>MS</small>` : "--"}</b></div></div>` : "";
+  return layout(`${duelStage({ phase: waiting ? "waiting" : activeMode === "word-duel" ? "word" : "draw", outcome: ended ? (shared.winner === "tie" ? "tie" : won ? "win" : mine?.falseStart ? "false-start" : "loss") : undefined, eyebrow: `LIVE ${activeMode === "word-duel" ? "WORD DUEL" : "QUICK DRAW"} · ROOM ${room.code}`, label: label === "WAIT" ? "STEADY" : label, prompt, extras: resultRows, action })}<section class="scoreboard"><div><span>SERIES</span><b>${room.mode === "showdown-series" ? `${shared.seriesHostWins ?? 0} - ${shared.seriesGuestWins ?? 0}` : ended ? (won ? "WIN" : "LOSS") : "LIVE"}</b></div><div><span>YOU</span><b>${mine?.falseStart ? "EARLY" : mine ? `${mine.reactionMs} MS` : "--"}</b></div><div><span>RIVAL</span><b>${opponent?.falseStart ? "EARLY" : opponent ? `${opponent.reactionMs} MS` : "--"}</b></div><div><span>ROOM</span><b>${room.code}</b></div></section>`);
 }
 
 function modeOptions(selected: MultiplayerGameMode) {
@@ -324,26 +400,34 @@ function howToView() {
   return layout(`<section class="page-header"><p class="eyebrow">KNOW THE RULES</p><h1>How to Play</h1><p>Three original versus-AI duels, plus their shared-path multiplayer counterparts.</p></section><section class="rules"><article><b>01</b><h2>Original Quick Draw</h2><p>After <strong>DRAW!</strong>, click, tap, or press Space once to shoot. Your reaction time races Ash's.</p></article><article><b>02</b><h2>Word Duel</h2><p>After a random wait, type the displayed <strong>SHOOT</strong>, <strong>DRAW</strong>, or <strong>POW</strong> exactly and press Enter.</p></article><article><b>03</b><h2>Trail Trace</h2><p>Press and hold on the left marker, follow the glowing path, then release. Score blends how far you travel and how closely you stay on line.</p></article></section>`);
 }
 
+
 function resultPanel() {
   const shared = multiplayerRoom?.status === "playing" ? multiplayerRoom.roundState.round : undefined;
   const isHost = multiplayerRoom?.hostId === multiplayerUserId;
   const winner = shared?.winner;
   const outcome = winner ? winner === "tie" ? "tie" : winner === (isHost ? "host" : "guest") ? "win" : "loss" : round.result?.outcome;
   if (!outcome) return "";
+  const activeMode = shared?.gameMode ?? (shared ? multiplayerRoom!.mode : round.mode);
+  if (activeMode === "rock-paper-scissors") return "";
   const result = round.result;
   const mine = shared ? (isHost ? shared.hostAction : shared.guestAction) : undefined;
   const rival = shared ? (isHost ? shared.guestAction : shared.hostAction) : undefined;
-  const mineScore = mine?.score ?? result?.reactionMs;
+  const mineScore = mine?.score ?? (shared ? undefined : round.mode === "trail-trace" || round.mode === "bottle-shot" ? round.playerScore : result?.reactionMs);
   const rivalScore = rival?.score ?? result?.opponentReactionMs;
-  const modeName = (shared?.gameMode ?? (shared ? multiplayerRoom!.mode : round.mode)).replaceAll("-", " ").toUpperCase();
-  const next = shared ? (canStartMultiplayerRound() && !shared.matchWinner ? `<button id="result-next" class="primary">NEXT ROUND</button>` : "") : `<button id="result-rematch" class="primary">REMATCH</button>`;
-  const returnAction = shared ? `<button id="result-return" class="outline">RETURN TO LOBBY</button>` : `<button id="result-return" class="outline">CHOOSE ANOTHER MODE</button>`;
+  const timed = round.mode === "original-quick-draw" || round.mode === "word-duel" || round.mode === "ghost-challenge";
   const series = mode === "showdown-series" || multiplayerRoom?.mode === "showdown-series";
-  const announcement = series ? outcome === "tie" ? "ROUND TIED. THE HOST DEALS THE REPLAY." : outcome === "win" ? "ROUND WON" : "ROUND LOST" : outcome === "win" ? "YOUR STORY GROWS" : outcome === "loss" ? "THE DUST SETTLES" : "HONORS EVEN";
-  return `<section class="result-panel" data-outcome="${outcome}"><p class="eyebrow">ROUND REPORT · ${modeName}</p><h2>${announcement}</h2><p>${shared ? (outcome === "tie" ? "Neither side takes this round." : outcome === "win" ? "You take the round." : "Your rival takes the round.") : result?.message}</p><div class="result-metrics"><span>YOU <b>${mineScore === undefined ? "--" : `${mineScore}${typeof mineScore === "number" && (round.mode === "original-quick-draw" || round.mode === "word-duel" || round.mode === "ghost-challenge") ? " MS" : ""}`}</b></span><span>RIVAL <b>${rivalScore === undefined ? "--" : rivalScore}</b></span><span>STREAK <b>${profile.winStreak}</b></span><span>PROFILE <b>${profile.title}</b></span></div><div class="duel-actions">${next}${returnAction}</div></section>`;
+  const next = shared ? (canStartMultiplayerRound() && !shared.matchWinner ? `<button id="result-next" class="primary big" data-autofocus>NEXT ROUND</button>` : "") : `<button id="result-rematch" class="primary big" data-autofocus>${series ? "NEXT ROUND" : "REMATCH"}</button>`;
+  const returnAction = shared ? `<button id="result-return" class="outline">RETURN TO LOBBY</button>` : `<button id="result-return" class="outline">CHANGE MODE</button>`;
+  const announcement = series ? outcome === "tie" ? "ROUND TIED" : outcome === "win" ? "ROUND WON" : "ROUND LOST" : outcome === "win" ? "VICTORY" : outcome === "false-start" ? "FALSE START" : outcome === "loss" ? "DEFEAT" : "DRAW";
+  const fmt = (value: number | undefined) => value === undefined ? "--" : `${value}${timed ? " MS" : ""}`;
+  return `<section class="result-panel" data-outcome="${outcome}"><div class="result-head"><p class="eyebrow">${activeMode.replaceAll("-", " ").toUpperCase()}</p><h2>${announcement}</h2></div><div class="result-metrics"><span>YOU <b>${outcome === "false-start" && !shared ? "EARLY" : !shared && timed && mineScore === undefined ? "NO SHOT" : fmt(mineScore)}</b></span><span>RIVAL <b>${fmt(rivalScore)}</b></span><span>STREAK <b>${profile.winStreak}</b></span></div><div class="duel-actions">${next}${returnAction}</div><p class="key-hint">${hint("ENTER OR SPACE · ESC TO CHANGE MODE", "", `${glyph("a")} ${series ? "NEXT" : "REMATCH"} · ${glyph("b")} CHANGE MODE`)}</p></section>`;
 }
-
+let lastRenderedPage: Page | undefined;
 function render() {
+  const focusKey = lastRenderedPage === page ? currentFocusKey() : undefined;
+  const hadResultPanel = Boolean(root.querySelector(".result-panel"));
+  lastRenderedPage = page;
+  const wordValue = root.querySelector<HTMLInputElement>("#word-input")?.value;
   root.innerHTML = page === "home" ? homeView() : page === "mode-select" ? modeSelectView() : page === "game" ? gameView() : page === "multiplayer" ? multiplayerView() : page === "profile" ? profileView() : howToView();
   if (page === "multiplayer") root.querySelector(".authority-note")?.insertAdjacentHTML("afterend", `<section class="private-room arena-card"><p class="eyebrow">IRON YARD</p><h2>FPS 1V1 & QUICK GAME</h2><p>${import.meta.env.VITE_ARENA_SERVER_URL ? "Choose a map for a private room or search for the next available FPS rival." : "Iron Yard needs the separately deployed WebSocket server before private 1v1 rooms can connect."}</p><button id="enter-arena-multiplayer" class="primary">OPEN IRON YARD</button></section>`);
   if (page === "game" && (mode === "showdown-series" || multiplayerRoom?.mode === "showdown-series")) {
@@ -356,21 +440,12 @@ function render() {
     if (gameMode && !seriesPresentation && !((mine === 3 || rival === 3))) root.querySelector(".masthead")?.insertAdjacentHTML("afterend", seriesHud(gameMode, mine, rival, shared?.seriesRound ?? round.number, shared?.startAt ? Math.max(0, Math.ceil((Date.parse(shared.startAt) - Date.now()) / 1000)) : undefined, multiplayerRoom ? seriesControllerLabel(multiplayerRoom) : "ASH DEALS THE NEXT TEST"));
     root.querySelector(".scoreboard")?.insertAdjacentHTML("afterbegin", `<div><span>SHOWDOWN SERIES</span><b>${mine} - ${rival} / FIRST TO 3</b></div>`);
   }
-  if (page === "game") root.querySelector(".scoreboard")?.insertAdjacentHTML("afterend", resultPanel());
-  if (page === "mode-select") {
-    root.querySelector(".mode-cards")?.insertAdjacentHTML("beforeend", `<article${mode === "bottle-shot" ? " data-selected=\"true\"" : ""}><p class="eyebrow">MODE 04</p><h2>Bottle Shot</h2><p>Thirty seconds of six-bottle waves. Green and blue add points; red bottles and empty-range shots subtract them.</p><button class="outline" data-mode="bottle-shot">${mode === "bottle-shot" ? "SELECTED" : "SELECT BOTTLE SHOT"}</button></article>`);
-    root.querySelector(".mode-cards")?.insertAdjacentHTML("beforeend", `<article${mode === "rock-paper-scissors" ? " data-selected=\"true\"" : ""}><p class="eyebrow">MODE 05</p><h2>Rock Paper Scissors</h2><p>A simultaneous best-of-five showdown. First gunslinger to three round wins takes the match.</p><button class="outline" data-mode="rock-paper-scissors">${mode === "rock-paper-scissors" ? "SELECTED" : "SELECT ROCK PAPER SCISSORS"}</button></article>`);
-    root.querySelector(".mode-cards")?.insertAdjacentHTML("beforeend", `<article class="ghost-card"${mode === "ghost-challenge" ? " data-selected=\"true\"" : ""}><p class="eyebrow">MODE 06 · AI ONLY</p><h2>Beat Your Best</h2><p>Ghost Challenge races your saved personal-best reaction. No record yet? Beat the clearly marked ${ghostStarterTargetMs} MS starter target to set one.</p><button class="outline" data-mode="ghost-challenge">${mode === "ghost-challenge" ? "SELECTED" : "CHALLENGE YOUR GHOST"}</button></article>`);
-    root.querySelector(".mode-cards")?.insertAdjacentHTML("beforeend", `<article class="series-card"${mode === "showdown-series" ? " data-selected=\"true\"" : ""}><p class="eyebrow">SERIES · FIRST TO THREE</p><h2>Showdown Series</h2><p>A cinematic five-test gauntlet. Each round reveals a new random direct duel; first to three wins takes the street.</p><button class="outline" data-mode="showdown-series">${mode === "showdown-series" ? "SELECTED" : "START SHOWDOWN SERIES"}</button></article>`);
-    root.querySelector(".mode-cards")?.insertAdjacentHTML("beforeend", `<article class="arena-card"${mode === "arena-skirmish" ? " data-selected=\"true\"" : ""}><p class="eyebrow">MODE 08 · LIVE 1V1</p><h2>Iron Yard</h2><p>A compact 1v1 arena skirmish. Create or join a room, then move, aim, reload, and outshoot a real rival.</p><button class="outline" data-mode="arena-skirmish">${mode === "arena-skirmish" ? "SELECTED" : "ENTER IRON YARD"}</button></article>`);
-    const difficultyNote = root.querySelector(".difficulty-select > p:not(.eyebrow)");
-    if (difficultyNote) difficultyNote.textContent = "Trail Trace and Bottle Shot change Ash's simulated score; Quick Draw and Word Duel change reaction time. Ghost Challenge always uses your saved best.";
-    if (mode === "arena-skirmish") {
-      const header = root.querySelector(".page-header");
-      if (header) header.innerHTML = `<p class="eyebrow">DESKTOP FPS</p><h1>Iron Yard</h1><p>Start with an offline training bot or create a lightweight private 1v1 room.</p>`;
-      const difficulty = root.querySelector<HTMLElement>(".difficulty-select");
-      if (difficulty) difficulty.innerHTML = `<p class="eyebrow">DESKTOP CONTROLS</p><h2>Ready To Enter?</h2><p>Choose a weapon in the yard. Training works without a server; create a room for 1v1.</p><button class="primary start-ai-duel" id="start-ai-duel">ENTER IRON YARD</button>`;
-    }
+  if (page === "game") {
+    const panel = resultPanel();
+    const dock = root.querySelector(".dock");
+    if (panel && !hadResultPanel) resultShownAt = performance.now();
+    if (panel && dock) dock.insertAdjacentHTML("afterbegin", panel);
+    else if (panel) root.querySelector(".site-shell > section")?.insertAdjacentHTML("afterend", panel);
   }
   if (page === "how-to") {
     const intro = root.querySelector(".page-header > p:last-child");
@@ -389,9 +464,9 @@ function render() {
   root.querySelector("#start-ai-duel")?.addEventListener("click", () => nav("game"));
   root.querySelector("#shot-button")?.addEventListener("click", () => takeAction(!mobileQuickDrawWaiting()));
   root.querySelector(".bottle-range")?.addEventListener("click", event => {
-    if (!(event.target instanceof Element) || !event.target.closest("[data-bottle-id]")) shootBottleMiss();
+    if (!(event.target instanceof Element) || !event.target.closest("[data-bottle-id]")) { const e = event as MouseEvent; missFx(e.clientX, e.clientY); shootBottleMiss(); }
   });
-  root.querySelectorAll<HTMLButtonElement>("[data-bottle-id]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); shootBottle(Number(button.dataset.bottleId)); }));
+  root.querySelectorAll<HTMLButtonElement>("[data-bottle-id]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); hitBottle(button); }));
   root.querySelector<HTMLFormElement>("#word-form")?.addEventListener("submit", event => { event.preventDefault(); submitWord(); });
   root.querySelector("#create-room")?.addEventListener("click", () => void createRoom());
   root.querySelector("#join-room")?.addEventListener("click", () => void joinRoom());
@@ -400,7 +475,8 @@ function render() {
   root.querySelector("#leave-duel")?.addEventListener("click", () => void leaveRoom());
   root.querySelector("#next-round")?.addEventListener("click", () => void startMultiplayerRound());
   root.querySelector("#result-next")?.addEventListener("click", () => void startMultiplayerRound());
-  root.querySelector("#result-rematch")?.addEventListener("click", () => mode === "showdown-series" ? startSeriesRound() : beginRound());
+  // Guard against the shot that ended the round also firing the freshly focused REMATCH button.
+  root.querySelector("#result-rematch")?.addEventListener("click", () => { if (performance.now() - resultShownAt < 450) return; if (mode === "showdown-series") startSeriesRound(); else beginRound(); });
   root.querySelector("#series-begin")?.addEventListener("click", startSeriesRound);
   root.querySelector("#series-rematch")?.addEventListener("click", () => multiplayerRoom?.status === "playing" ? void rematchMultiplayerSeries() : rematchSeries());
   root.querySelector("#series-return")?.addEventListener("click", () => multiplayerRoom?.status === "playing" ? void leaveRoom() : nav("mode-select"));
@@ -411,6 +487,13 @@ function render() {
   root.querySelectorAll<HTMLButtonElement>("[data-queue]").forEach(button => button.addEventListener("click", () => { queueKind = button.dataset.queue as "casual" | "ranked"; render(); }));
   root.querySelector<HTMLFormElement>("#profile-form")?.addEventListener("submit", event => { event.preventDefault(); const input = root.querySelector<HTMLInputElement>("#display-name"); profile.displayName = input?.value.trim().replace(/\s+/g, " ").slice(0, 24) || "Unnamed Drifter"; saveProfile(); render(); });
   root.querySelector("#fullscreen-toggle")?.addEventListener("click", toggleFullscreen);
+  root.querySelector("#home-iron-yard")?.addEventListener("click", () => { mode = "arena-skirmish"; nav("game"); });
+  root.querySelector(".stage")?.addEventListener("click", event => {
+    if (event.target instanceof Element && event.target.closest("button, input, form, a")) return;
+    const live = multiplayerRoom?.status === "playing";
+    if (live) { const shared = multiplayerRoom!.roundState.round; if ((shared?.gameMode ?? multiplayerRoom!.mode) === "original-quick-draw" && multiplayerSignal?.roundId === shared?.id) takeAction(); return; }
+    if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && (round.phase === "draw" || round.phase === "waiting")) takeAction(true);
+  });
   root.querySelector("#arena-return")?.addEventListener("click", () => nav("mode-select"));
   const canvas = root.querySelector<HTMLCanvasElement>("#trail-canvas");
   if (canvas) setupTrailCanvas(canvas);
@@ -419,8 +502,10 @@ function render() {
     const note = root.querySelector<HTMLElement>(".arena-local-note");
     if (note) note.textContent = `${result.won ? "Victory" : "Defeat"}: ${result.accuracy}% accuracy, ${result.eliminations} elimination.`;
   });
+  restoreFocus(focusKey, wordValue);
   if ((round.mode === "word-duel" && round.phase === "word") || (multiplayerRoom?.status === "playing" && multiplayerRoom.mode === "word-duel" && multiplayerSignal?.roundId === multiplayerRoom.roundState.round?.id)) window.setTimeout(() => root.querySelector<HTMLInputElement>("#word-input")?.focus(), 0);
 }
+
 
 function setupTrailCanvas(canvas: HTMLCanvasElement) {
   const seed = Number(canvas.dataset.seed ?? 0);
@@ -431,58 +516,76 @@ function setupTrailCanvas(canvas: HTMLCanvasElement) {
   // A mounted canvas always represents a fresh round, never the prior trace.
   tracePoints = [];
   traceDrawing = false;
+  padCursor = { ...trail[0]! };
+  trailArmed = false;
+  const redraw = () => drawTrailCanvas(context, canvas.clientWidth, canvas.clientHeight, trail, tracePoints, disabled);
   const resize = () => {
     const bounds = canvas.getBoundingClientRect();
     const ratio = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.round(bounds.width * ratio));
     canvas.height = Math.max(1, Math.round(bounds.height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawTrailCanvas(context, bounds.width, bounds.height, trail, tracePoints);
+    redraw();
   };
   resize();
   const toPoint = (event: PointerEvent): TrailPoint => {
     const bounds = canvas.getBoundingClientRect();
     return { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) };
   };
-  canvas.onpointerdown = event => {
-    if (disabled) return;
-    tracePoints = [toPoint(event)]; traceDrawing = true; canvas.setPointerCapture(event.pointerId);
-    drawTrailCanvas(context, canvas.clientWidth, canvas.clientHeight, trail, tracePoints);
-  };
-  canvas.onpointermove = event => {
-    if (!traceDrawing || disabled) return;
-    tracePoints.push(toPoint(event));
-    drawTrailCanvas(context, canvas.clientWidth, canvas.clientHeight, trail, tracePoints);
-  };
+  const begin = (point: TrailPoint) => { if (disabled) return; traceNotice = ""; tracePoints = [point]; traceDrawing = true; redraw(); };
+  const move = (point: TrailPoint) => { if (!traceDrawing || disabled) return; tracePoints.push(point); redraw(); };
   const complete = () => {
     if (!traceDrawing || disabled) return;
     traceDrawing = false;
+    // A tap or a press that never moved is not an attempt; just reset quietly.
+    if (tracePoints.length < 3) { tracePoints = []; redraw(); return; }
     const result = scoreTrail(tracePoints, trail);
-    if (!isValidTrailScore(result)) { multiplayerNotice = "Trace must reach the end with at least 55% accuracy. Try again."; tracePoints = []; drawTrailCanvas(context, canvas.clientWidth, canvas.clientHeight, trail, tracePoints); if (page === "game") render(); return; }
+    if (!isValidTrailScore(result)) { traceNotice = result.progress < 100 ? `So close — you stopped at ${result.progress}% of the trail. Ride it all the way onto the flag, then let go.` : `Too wild — ${result.accuracy}% accuracy. Stay within the dusty band (55% or better) and try again.`; multiplayerNotice = traceNotice; tracePoints = []; sfx("thud"); if (page === "game") render(); return; }
+    sfx("whoosh");
     if (multiplayerRoom?.status === "playing") void submitTrailScore(result);
     else finishTrail(result);
   };
+  trailControl = { begin, move, complete, redraw, disabled };
+  canvas.onpointerdown = event => { if (disabled) return; event.preventDefault(); canvas.setPointerCapture(event.pointerId); begin(toPoint(event)); };
+  canvas.onpointermove = event => { if (traceDrawing) move(toPoint(event)); };
   canvas.onpointerup = complete;
   canvas.onpointercancel = complete;
   window.addEventListener("resize", resize, { once: true });
 }
 
-function drawTrailCanvas(context: CanvasRenderingContext2D, width: number, height: number, trail: TrailPoint[], points: TrailPoint[]) {
+function drawTrailCanvas(context: CanvasRenderingContext2D, width: number, height: number, trail: TrailPoint[], points: TrailPoint[], disabled = false) {
   context.clearRect(0, 0, width, height);
-  const line = (path: TrailPoint[], color: string, size: number) => {
+  // Survey-map backdrop: faint contour rings and a grid, all procedural.
+  context.save();
+  context.strokeStyle = "rgba(233, 205, 160, .05)"; context.lineWidth = 1;
+  for (let x = 0; x < width; x += 32) { context.beginPath(); context.moveTo(x, 0); context.lineTo(x, height); context.stroke(); }
+  for (let y = 0; y < height; y += 32) { context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke(); }
+  context.strokeStyle = "rgba(233, 140, 70, .07)";
+  [[.22, .25], [.7, .78], [.86, .2]].forEach(([cx, cy]) => { for (let r = 18; r < 120; r += 16) { context.beginPath(); context.ellipse(cx! * width, cy! * height, r * 1.5, r, .3, 0, Math.PI * 2); context.stroke(); } });
+  context.restore();
+  const line = (path: TrailPoint[], color: string, size: number, dash: number[] = []) => {
     if (!path.length) return;
     context.beginPath(); context.moveTo(path[0]!.x * width, path[0]!.y * height);
     path.slice(1).forEach(point => context.lineTo(point.x * width, point.y * height));
-    context.strokeStyle = color; context.lineWidth = size; context.lineCap = "round"; context.lineJoin = "round"; context.stroke();
+    context.setLineDash(dash); context.strokeStyle = color; context.lineWidth = size; context.lineCap = "round"; context.lineJoin = "round"; context.stroke(); context.setLineDash([]);
   };
-  line(trail, "rgba(255, 201, 92, .24)", 18);
-  line(trail, "#ffc95c", 4);
-  [trail[0], trail[trail.length - 1]].forEach(point => {
-    context.beginPath(); context.arc(point!.x * width, point!.y * height, 9, 0, Math.PI * 2); context.fillStyle = "#f7e4b7"; context.fill();
-  });
-  line(points, "#df573f", 5);
+  const band = Math.max(18, Math.min(width, height) * .09);
+  line(trail, "rgba(214, 120, 52, .16)", band);
+  line(trail, "rgba(240, 190, 120, .75)", 3, [2, 9]);
+  const start = trail[0]!, end = trail[trail.length - 1]!;
+  context.beginPath(); context.arc(start.x * width, start.y * height, 13, 0, Math.PI * 2); context.fillStyle = "#e9dcc4"; context.fill();
+  context.beginPath(); context.arc(start.x * width, start.y * height, 20, 0, Math.PI * 2); context.strokeStyle = "rgba(233, 220, 196, .4)"; context.lineWidth = 2; context.stroke();
+  context.fillStyle = "#e9dcc4"; context.fillRect(end.x * width - 1.5, end.y * height - 30, 3, 30);
+  context.beginPath(); context.moveTo(end.x * width + 1.5, end.y * height - 30); context.lineTo(end.x * width + 20, end.y * height - 23); context.lineTo(end.x * width + 1.5, end.y * height - 16); context.fillStyle = "#e0662e"; context.fill();
+  context.font = "600 11px ui-monospace, monospace"; context.fillStyle = "rgba(233, 220, 196, .7)"; context.fillText("START", start.x * width - 16, start.y * height + 34);
+  line(points, "rgba(255, 120, 60, .35)", 12);
+  line(points, "#ff8a4a", 4);
+  if (!disabled && document.body.dataset.input === "pad") {
+    const x = padCursor.x * width, y = padCursor.y * height;
+    context.beginPath(); context.arc(x, y, traceDrawing ? 9 : 12, 0, Math.PI * 2); context.strokeStyle = "#fff1d6"; context.lineWidth = 2.5; context.stroke();
+    context.beginPath(); context.moveTo(x - 18, y); context.lineTo(x - 6, y); context.moveTo(x + 6, y); context.lineTo(x + 18, y); context.moveTo(x, y - 18); context.lineTo(x, y - 6); context.moveTo(x, y + 6); context.lineTo(x, y + 18); context.stroke();
+  }
 }
-
 function listenToRoom() {
   stopRoomSubscription?.();
   multiplayer.onLiveEvent(({ roundId }) => {
@@ -695,6 +798,7 @@ function syncMultiplayerRound(shared: MultiplayerRound) {
     if (!current || current.id !== shared.id || current.winner) return;
     // Render the local signal first; only then start this browser's reaction clock.
     multiplayerSignal = { roundId: shared.id, at: 0 };
+    if ((current.gameMode ?? multiplayerRoom?.mode) === "word-duel") wordChoices = shuffledWords();
     render();
     multiplayerSignal.at = performance.now();
     playSound("signal");
@@ -748,6 +852,7 @@ async function sendMultiplayerAction(falseStartAction = false) {
     const signal = multiplayerSignal?.roundId === shared.id ? multiplayerSignal : undefined;
     const falseStart = falseStartAction || !signal;
     const reactionMs = falseStart ? 0 : Math.max(0, Math.round(performance.now() - signal!.at));
+    if (!falseStart) gunshotJuice(root);
     multiplayer.sendLiveAction({ roundId: shared.id, reactionMs, falseStart });
     const nextRoom = await multiplayer.submitRoundAction(shared.id, reactionMs, falseStart);
     if (session !== multiplayerSession) return;
@@ -833,6 +938,8 @@ async function submitBottleScore() {
 
 function beginRound() {
   tracePoints = [];
+  traceNotice = "";
+  wordChoices = [];
   if ((mode === "showdown-series" || mode === "rock-paper-scissors") && (seriesPlayerWins === 3 || seriesOpponentWins === 3)) {
     seriesPlayerWins = 0; seriesOpponentWins = 0;
     if (mode === "rock-paper-scissors") round = { number: 0, mode: "rock-paper-scissors", phase: "menu" };
@@ -850,14 +957,17 @@ function beginRound() {
     render(); drawTimer = window.setTimeout(refresh, 250); return;
   }
   if (selectedMode === "bottle-shot") {
-    const startAt = Date.now();
-    bottleScoreTotal = 0; bottleHitIds = new Set();
+    // A three-second on-screen countdown before the first wave.
+    const startAt = Date.now() + 3_000;
+    bottleScoreTotal = 0; bottleHitIds = new Set(); lastBottleCount = 0; crosshair = { x: -1, y: -1 };
     round = { number: round.number + 1, mode: "bottle-shot", phase: "playing", targetSeed: crypto.getRandomValues(new Uint32Array(1))[0]!, startAt, endAt: startAt + bottleRoundMs, playerScore: 0 };
     const refresh = () => {
       if (round.mode !== "bottle-shot" || round.phase !== "playing") return;
       if (Date.now() >= round.endAt!) { finishBottleRound(); return; }
+      bottleTick(round.startAt!);
       render(); drawTimer = window.setTimeout(refresh, 250);
     };
+    bottleTick(startAt);
     render(); drawTimer = window.setTimeout(refresh, 250);
     return;
   }
@@ -874,15 +984,17 @@ function beginRound() {
     : { number: round.number + 1, mode: "original-quick-draw", phase: "waiting", opponentReactionMs: timing.opponentReactionMs };
   render();
   drawTimer = window.setTimeout(() => {
-    if (round.mode === "word-duel") round = { ...round, phase: "word", word: randomDuelWord() };
+    if (round.mode === "word-duel") { round = { ...round, phase: "word", word: randomDuelWord() }; wordChoices = shuffledWords(); }
     else if (round.mode === "original-quick-draw" || round.mode === "ghost-challenge") round = { ...round, phase: "draw" };
-    render();
+    // Keep the already-focused word box (and phone keyboard) alive instead of re-rendering it.
+    if (round.mode === "word-duel" && root.querySelector("#word-input")) patchWordSignal(round.word!);
+    else render();
     // The signal is now visible and its control is interactive on this browser.
     const signalAt = performance.now();
     if (round.mode === "word-duel") round = { ...round, wordAt: signalAt };
     else if (round.mode === "original-quick-draw" || round.mode === "ghost-challenge") round = { ...round, drawAt: signalAt };
-    playSound("signal");
-    opponentTimer = window.setTimeout(() => finish(resolveShot(round.opponentReactionMs!, round.opponentReactionMs!)), round.opponentReactionMs);
+    sfx("bell");
+    opponentTimer = window.setTimeout(() => { sfx("far-shot"); shake(root, 7); flash("#ff6a3a"); const { reactionMs: _unused, ...late } = resolveShot(round.opponentReactionMs!, round.opponentReactionMs!); void _unused; finish({ ...late, message: "Ash fired first. You never cleared leather." }); }, round.opponentReactionMs);
   }, timing.waitMs);
 }
 function startSeriesRound() {
@@ -969,8 +1081,8 @@ function takeAction(allowFalseStart = false) {
     return;
   }
   if (round.phase === "menu" || round.phase === "result") mode === "showdown-series" ? startSeriesRound() : beginRound();
-  else if (round.phase === "waiting" && allowFalseStart) finish(falseStart(round.opponentReactionMs!));
-  else if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && round.phase === "draw") { playSound("shot"); finish(resolveShot(Math.round(performance.now() - round.drawAt!), round.opponentReactionMs!)); }
+  else if (round.phase === "waiting" && allowFalseStart) { sfx("gunshot"); shake(root, 5); finish(falseStart(round.opponentReactionMs!)); }
+  else if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && round.phase === "draw") { gunshotJuice(root); finish(resolveShot(Math.round(performance.now() - round.drawAt!), round.opponentReactionMs!)); }
 }
 function submitWord() {
   if (multiplayerRoom?.status === "playing") {
@@ -981,7 +1093,8 @@ function submitWord() {
   }
   if (round.mode !== "word-duel" || round.phase !== "word") return;
   const input = root.querySelector<HTMLInputElement>("#word-input");
-  if (!input || input.value.trim().toUpperCase() !== round.word) { input?.focus(); return; }
+  if (!input || input.value.trim().toUpperCase() !== round.word) { input?.classList.remove("wrong"); void input?.offsetWidth; input?.classList.add("wrong"); input?.focus(); return; }
+  gunshotJuice(root);
   finish(resolveShot(Math.round(performance.now() - round.wordAt!), round.opponentReactionMs!));
 }
 function finish(result: DuelResult) {
@@ -994,10 +1107,256 @@ function finish(result: DuelResult) {
   render();
 }
 
-document.addEventListener("keydown", event => {
-  if (event.code !== "Space" || event.repeat || page !== "game" || mode === "arena-skirmish" || document.activeElement?.tagName === "INPUT") return;
-  event.preventDefault(); takeAction();
+function shuffledWords() {
+  const words = ["SHOOT", "DRAW", "POW"];
+  for (let i = words.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [words[i], words[j]] = [words[j]!, words[i]!]; }
+  return words;
+}
+function patchWordSignal(word: string) {
+  const stage = root.querySelector<HTMLElement>(".stage");
+  stage?.setAttribute("data-phase", "word");
+  const heading = root.querySelector<HTMLElement>(".stage .signal");
+  if (heading) { heading.textContent = word; heading.dataset.len = "short"; }
+  const prompt = root.querySelector<HTMLElement>(".stage .duel-prompt");
+  if (prompt) prompt.textContent = "Type it exactly. Send it.";
+  const input = root.querySelector<HTMLInputElement>("#word-input");
+  if (input) { input.value = ""; input.placeholder = "TYPE IT"; if (document.activeElement !== input && document.body.dataset.input !== "pad") input.focus({ preventScroll: true }); }
+  const choices = root.querySelector<HTMLElement>(".word-choices");
+  if (choices) choices.innerHTML = wordChoiceButtons();
+}
+function pickWord(word: string) {
+  if (Date.now() < wordLockUntil) return;
+  const live = multiplayerRoom?.status === "playing";
+  const target = live ? multiplayerRoom!.roundState.round?.word : round.mode === "word-duel" && round.phase === "word" ? round.word : undefined;
+  if (!target) return;
+  const input = root.querySelector<HTMLInputElement>("#word-input");
+  if (word !== target) {
+    // A wrong pick costs a short lockout so guessing is never faster than reading.
+    wordLockUntil = Date.now() + 700; sfx("thud"); shake(root, 4);
+    root.querySelector(".word-choices")?.classList.add("locked");
+    window.setTimeout(() => root.querySelector(".word-choices")?.classList.remove("locked"), 700);
+    return;
+  }
+  if (input) input.value = word;
+  submitWord();
+}
+function bottleTick(startAt: number) {
+  const count = Math.ceil((startAt - Date.now()) / 1000);
+  if (count > 0 && count !== lastBottleCount) sfx("tick");
+  if (count <= 0 && lastBottleCount > 0) sfx("bell");
+  lastBottleCount = Math.max(0, count);
+}
+function hitBottle(button: HTMLElement) {
+  const id = Number(button.dataset.bottleId);
+  const rect = button.getBoundingClientRect();
+  const before = bottleScoreTotal;
+  shootBottle(id);
+  if (bottleScoreTotal === before) return;
+  const good = bottleScoreTotal > before;
+  const kind = button.classList.contains("bottle-blue") ? "#6f9fd6" : button.classList.contains("bottle-red") ? "#d0503e" : "#7fb86a";
+  sfx("gunshot"); sfx("glass"); shatter(rect.left + rect.width / 2, rect.top + rect.height / 2, kind); popText(rect.left + rect.width / 2, rect.top, good ? "+10" : "−10", good ? "good" : "bad"); shake(root, good ? 3 : 6);
+}
+function missFx(x: number, y: number) {
+  const live = multiplayerRoom?.status === "playing";
+  const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt ?? 0 : 0;
+  const endAt = live ? Date.parse(multiplayerRoom!.roundState.round!.endAt ?? "0") : round.mode === "bottle-shot" ? round.endAt ?? 0 : 0;
+  if (Date.now() < startAt || Date.now() >= endAt) return;
+  sfx("gunshot"); popText(x, y, "MISS −10", "bad"); shake(root, 4);
+}
+
+// ---------- Focus handling (survives the frequent full re-renders) ----------
+const focusAttributes = ["data-mode", "data-page", "data-rps-choice", "data-ai-difficulty", "data-word-choice", "data-queue"];
+function currentFocusKey() {
+  const element = document.activeElement;
+  if (!(element instanceof HTMLElement) || !root.contains(element)) return undefined;
+  if (element.id) return `#${element.id}`;
+  for (const attribute of focusAttributes) { const value = element.getAttribute(attribute); if (value !== null) return `[${attribute}="${value}"]`; }
+  return undefined;
+}
+function focusables() {
+  return [...root.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled])")].filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
+}
+function restoreFocus(key?: string, wordValue?: string) {
+  const target = key ? root.querySelector<HTMLElement>(key) : null;
+  if (target && !(target as HTMLButtonElement).disabled) {
+    target.focus({ preventScroll: true });
+    if (key === "#word-input" && wordValue && target instanceof HTMLInputElement) target.value = wordValue;
+    return;
+  }
+  if (document.body.dataset.input === "touch") return;
+  const preferred = [...root.querySelectorAll<HTMLElement>("[data-autofocus]")].find(element => !(element as HTMLButtonElement).disabled && element.getClientRects().length > 0);
+  // Keyboard/pad players land on the most useful control after each screen change.
+  if (preferred && (document.activeElement === document.body || !root.contains(document.activeElement))) preferred.focus({ preventScroll: document.body.dataset.input !== "pad" });
+}
+function moveFocus(direction: "up" | "down" | "left" | "right") {
+  const items = focusables();
+  if (!items.length) return;
+  const current = document.activeElement instanceof HTMLElement && items.includes(document.activeElement) ? document.activeElement : undefined;
+  if (!current) { (root.querySelector<HTMLElement>("[data-autofocus]") ?? items[0]!).focus(); return; }
+  const from = current.getBoundingClientRect();
+  const fx = from.left + from.width / 2, fy = from.top + from.height / 2;
+  let best: HTMLElement | undefined; let bestScore = Infinity;
+  for (const item of items) {
+    if (item === current) continue;
+    const rect = item.getBoundingClientRect();
+    const dx = rect.left + rect.width / 2 - fx, dy = rect.top + rect.height / 2 - fy;
+    const main = direction === "left" ? -dx : direction === "right" ? dx : direction === "up" ? -dy : dy;
+    const cross = direction === "left" || direction === "right" ? Math.abs(dy) : Math.abs(dx);
+    if (main <= 4) continue;
+    const score = main + cross * 2.2;
+    if (score < bestScore) { bestScore = score; best = item; }
+  }
+  if (best) { best.focus(); best.scrollIntoView({ block: "nearest", inline: "nearest" }); sfx("tick"); }
+}
+
+// ---------- Input mode: drives which hints are visible ----------
+function setInput(kind: "kb" | "touch" | "pad") {
+  if (document.body.dataset.input === kind) return;
+  document.body.dataset.input = kind;
+  if (kind !== "pad") hideCrosshair();
+  trailControl?.redraw();
+}
+document.body.dataset.input = matchMedia("(pointer: coarse)").matches ? "touch" : "kb";
+window.addEventListener("pointerdown", event => setInput(event.pointerType === "touch" || event.pointerType === "pen" ? "touch" : "kb"), { capture: true });
+window.addEventListener("keydown", () => setInput("kb"), { capture: true });
+onPadConnection(connected => { if (connected) setInput("pad"); else setInput(matchMedia("(pointer: coarse)").matches ? "touch" : "kb"); });
+
+type ActiveKind = "draw" | "word" | "trail" | "bottle" | "rps" | undefined;
+function activeKind(): ActiveKind {
+  if (page !== "game" || mode === "arena-skirmish") return undefined;
+  const room = multiplayerRoom;
+  const shared = room?.status === "playing" ? room.roundState.round : undefined;
+  if (shared) {
+    if (shared.winner) return undefined;
+    const active = shared.gameMode ?? room!.mode;
+    const mine = room!.hostId === multiplayerUserId ? shared.hostAction : shared.guestAction;
+    if (mine) return undefined;
+    return active === "original-quick-draw" ? "draw" : active === "word-duel" ? "word" : active === "trail-trace" ? (Date.now() >= Date.parse(shared.startAt) ? "trail" : undefined) : active === "bottle-shot" ? "bottle" : active === "rock-paper-scissors" ? "rps" : undefined;
+  }
+  if (seriesPresentation) return undefined;
+  if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && (round.phase === "waiting" || round.phase === "draw")) return "draw";
+  if (round.mode === "word-duel" && (round.phase === "waiting" || round.phase === "word")) return "word";
+  if (round.mode === "trail-trace" && round.phase === "tracing") return "trail";
+  if (round.mode === "bottle-shot" && round.phase === "playing") return "bottle";
+  if (round.mode === "rock-paper-scissors" && round.phase === "choosing") return "rps";
+  return undefined;
+}
+function goBack() {
+  if (multiplayerRoom?.status === "playing") return;
+  sfx("tick");
+  if (page === "game") nav("mode-select");
+  else if (page !== "home") nav("home");
+}
+function startButtonAction() {
+  if (page === "home") { nav("mode-select"); return; }
+  if (page === "mode-select") { root.querySelector<HTMLButtonElement>("#start-ai-duel")?.click(); return; }
+  if (page === "game" && multiplayerRoom?.status !== "playing") { nav("mode-select"); return; }
+  if (page !== "game") nav("home");
+}
+function activateFocused() {
+  const element = document.activeElement;
+  if (element instanceof HTMLButtonElement && root.contains(element) && !element.disabled) { element.click(); return; }
+  if (element instanceof HTMLInputElement && element.form) { element.form.requestSubmit(); return; }
+  const fallback = root.querySelector<HTMLElement>("[data-autofocus]") ?? focusables()[0];
+  fallback?.focus();
+  if (fallback instanceof HTMLButtonElement) fallback.click();
+}
+function shootAtCrosshair() {
+  const range = root.querySelector<HTMLElement>(".bottle-range");
+  if (!range) return;
+  ensureCrosshair(range);
+  const hit = document.elementFromPoint(crosshair.x, crosshair.y);
+  const bottle = hit?.closest<HTMLElement>("[data-bottle-id]");
+  if (bottle) { hitBottle(bottle); return; }
+  if (hit && range.contains(hit)) { missFx(crosshair.x, crosshair.y); shootBottleMiss(); }
+}
+function crosshairElement() {
+  let element = document.querySelector<HTMLElement>("#pad-crosshair");
+  if (!element) { element = document.createElement("div"); element.id = "pad-crosshair"; element.setAttribute("aria-hidden", "true"); document.body.append(element); }
+  return element;
+}
+function hideCrosshair() { document.querySelector<HTMLElement>("#pad-crosshair")?.classList.remove("on"); }
+function ensureCrosshair(range: HTMLElement) {
+  const r = range.getBoundingClientRect();
+  if (crosshair.x < 0 || crosshair.x < r.left || crosshair.x > r.right || crosshair.y < r.top || crosshair.y > r.bottom) crosshair = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  return r;
+}
+
+onPad((button: PadButton) => {
+  setInput("pad");
+  const kind = activeKind();
+  const fire = button === "a" || button === "rt";
+  if (kind === "draw" && fire) { takeAction(true); return; }
+  if (kind === "bottle" && fire) { shootAtCrosshair(); return; }
+  if (kind === "trail" && (fire || button === "up" || button === "down" || button === "left" || button === "right")) return;
+  if (kind === "bottle" && (button === "up" || button === "down" || button === "left" || button === "right")) return;
+  if (kind === "word" && (button === "x" || button === "y" || button === "b")) { const word = wordChoices[button === "x" ? 0 : button === "y" ? 1 : 2]; if (word) pickWord(word); return; }
+  if (kind === "rps" && (button === "x" || button === "y" || button === "b")) { const choice = root.querySelector<HTMLButtonElement>(`[data-rps-choice="${button === "x" ? "rock" : button === "y" ? "paper" : "scissors"}"]`); if (choice && !choice.disabled) choice.click(); return; }
+  if (button === "up" || button === "down" || button === "left" || button === "right") { moveFocus(button); return; }
+  if (button === "a") { activateFocused(); return; }
+  if (button === "b") { goBack(); return; }
+  if (button === "start") { startButtonAction(); return; }
+  if ((button === "lb" || button === "rb") && page === "mode-select") {
+    const levels: AiDifficulty[] = ["easy", "normal", "hard"];
+    aiDifficulty = levels[Math.max(0, Math.min(2, levels.indexOf(aiDifficulty) + (button === "rb" ? 1 : -1)))]!; render();
+  }
 });
+onPadFrame((state, dt) => {
+  const kind = activeKind();
+  if (kind === "bottle") {
+    const range = root.querySelector<HTMLElement>(".bottle-range");
+    if (!range) return;
+    const r = ensureCrosshair(range);
+    const ax = state.rx || state.lx, ay = state.ry || state.ly;
+    const speed = Math.max(520, r.width * 1.4);
+    crosshair.x = Math.max(r.left, Math.min(r.right, crosshair.x + ax * speed * dt));
+    crosshair.y = Math.max(r.top, Math.min(r.bottom, crosshair.y + ay * speed * dt));
+    // Gentle aim assist when the stick is near rest, so controller aim is fair against a mouse.
+    if (Math.hypot(ax, ay) < .35) {
+      let nearest: DOMRect | undefined; let distance = 46;
+      root.querySelectorAll<HTMLElement>(".bottle").forEach(bottle => { const b = bottle.getBoundingClientRect(); const d = Math.hypot(b.left + b.width / 2 - crosshair.x, b.top + b.height / 2 - crosshair.y); if (d < distance) { distance = d; nearest = b; } });
+      if (nearest) { crosshair.x += (nearest.left + nearest.width / 2 - crosshair.x) * Math.min(1, dt * 8); crosshair.y += (nearest.top + nearest.height / 2 - crosshair.y) * Math.min(1, dt * 8); }
+    }
+    const element = crosshairElement(); element.classList.add("on"); element.style.transform = `translate(${crosshair.x}px, ${crosshair.y}px)`;
+    return;
+  }
+  hideCrosshair();
+  if (kind === "trail" && trailControl && !trailControl.disabled) {
+    padCursor = { x: Math.max(0, Math.min(1, padCursor.x + state.lx * .42 * dt)), y: Math.max(0, Math.min(1, padCursor.y + state.ly * .55 * dt)) };
+    const holding = state.held.has("a") || state.rt > .4;
+    // The press that started the round must be released before a trace can begin.
+    if (!trailArmed) { if (!holding) trailArmed = true; else return; }
+    if (holding && !traceDrawing) trailControl.begin({ ...padCursor });
+    else if (holding) trailControl.move({ ...padCursor });
+    else if (traceDrawing) trailControl.complete();
+    else if (state.lx || state.ly) trailControl.redraw();
+    root.querySelector<HTMLCanvasElement>("#trail-canvas")?.setAttribute("data-cursor", `${padCursor.x.toFixed(4)},${padCursor.y.toFixed(4)}`);
+  }
+});
+void padState;
+
+document.addEventListener("keydown", event => {
+  if (page !== "game" || mode === "arena-skirmish" || event.repeat) return;
+  const typing = document.activeElement?.tagName === "INPUT";
+  if (event.code === "Escape") { if (typing) (document.activeElement as HTMLElement).blur(); else goBack(); return; }
+  if (typing) return;
+  const kind = activeKind();
+  if (kind === "rps" && /^(Digit|Numpad)[123]$/.test(event.code)) { const choice = (["rock", "paper", "scissors"] as RpsChoice[])[Number(event.code.slice(-1)) - 1]!; root.querySelector<HTMLButtonElement>(`[data-rps-choice="${choice}"]`)?.click(); return; }
+  if (event.code !== "Space") return;
+  if (kind !== "draw" && document.activeElement instanceof HTMLButtonElement && root.contains(document.activeElement) && document.activeElement.id !== "shot-button") return;
+  // Buttons already react to Space; only intercept when no control is focused or during a live draw.
+  event.preventDefault();
+  swallowSpaceUp = true;
+  takeAction(kind === "draw" && multiplayerRoom?.status !== "playing");
+});
+let swallowSpaceUp = false;
+// The re-render moves focus to a fresh button; its native Space-on-keyup must not trigger a second action.
+document.addEventListener("keyup", event => { if (event.code === "Space" && swallowSpaceUp) { swallowSpaceUp = false; event.preventDefault(); } }, { capture: true });
+root.addEventListener("click", event => {
+  const choice = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-word-choice]") : null;
+  if (choice) pickWord(choice.dataset.wordChoice!);
+});
+document.addEventListener("keydown", event => { if (event.code === "Escape" && page !== "game" && page !== "home" && document.activeElement?.tagName !== "INPUT") goBack(); });
 mobileViewport.addEventListener("change", () => { if (page === "game") render(); });
 document.addEventListener("fullscreenchange", updateFullscreenToggle);
 render();
