@@ -4,7 +4,7 @@
 //   window event "hn:audio-settings" (detail = settings) fires on every change.
 export type AudioSettings = { master: number; music: number; effects: number; ambience: number; muted: boolean; musicOff?: boolean };
 const KEY = "hn-audio";
-const defaults: AudioSettings = { master: .8, music: .6, effects: .9, ambience: .5, muted: false };
+const defaults: AudioSettings = { master: .8, music: .5, effects: .9, ambience: .5, muted: false };
 let settings: AudioSettings = read();
 function read(): AudioSettings {
   try {
