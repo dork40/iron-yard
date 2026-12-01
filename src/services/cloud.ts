@@ -217,7 +217,9 @@ export function trackGameStart(mode: string) {
 }
 export async function adminStats(days = 30): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; reason: string }> {
   if (!supabase) return { ok: false, reason: "Supabase is not configured." };
-  if (!cloud.user()) return { ok: false, reason: "Sign in with the admin account first." };
+  // the stats page can open straight from a link, before the saved session has loaded
+  const { data: sess } = await supabase.auth.getSession();
+  if (!sess.session || sess.session.user.is_anonymous) return { ok: false, reason: "Sign in with the admin account first." };
   const { data, error } = await supabase.rpc("admin_site_stats", { p_days: days });
   if (error) return { ok: false, reason: tableMissing(error) ? "Run the site-upgrades migration first." : "This account is not the site admin." };
   return { ok: true, data: data as Record<string, unknown> };
