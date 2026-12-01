@@ -1,4 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import { ClockSync } from "../game/clock-sync";
 import { supabase as sharedClient } from "./supabase";
 import type { MultiplayerGameMode, MultiplayerRound, QuickMatchQueueEntry, Room, RoomRoundState, RoomStatus, RpsChoice } from "../types";
 import { minimumTrailAccuracy, minimumTrailProgress } from "../game/trail";
@@ -45,6 +46,8 @@ export interface MultiplayerService {
   transportStatus(): "connecting" | "connected" | "fallback" | "unavailable";
   turnStatus(): typeof authority.turnStatus;
   localStartAt(hostStartAt: string): number;
+  /** guest's estimate of the host clock (offset = host - local), for diagnostics */
+  clockSync(): { offset: number; rtt: number; samples: number };
 }
 
 const client: SupabaseClient | null = sharedClient;
@@ -57,8 +60,8 @@ let dataChannel: RTCDataChannel | null = null;
 let transport: "connecting" | "connected" | "fallback" | "unavailable" = typeof RTCPeerConnection === "undefined" ? "unavailable" : "fallback";
 let liveListener: ((event: { roundId: string }) => void) | undefined;
 const peerActions = new Map<string, { hostAction?: MultiplayerRound["hostAction"]; guestAction?: MultiplayerRound["guestAction"] }>();
-let hostClockOffsetMs = 0;
-let bestClockRoundTripMs = Infinity;
+// guest-side estimate of the host clock: median offset of the lowest-RTT half of the last 16 ping samples
+const hostClock = new ClockSync(16);
 let clockPingTimer: number | undefined;
 
 function closePeer() {
@@ -67,8 +70,7 @@ function closePeer() {
   peerActions.clear();
   window.clearTimeout(clockPingTimer);
   clockPingTimer = undefined;
-  hostClockOffsetMs = 0;
-  bestClockRoundTripMs = Infinity;
+  hostClock.reset();
   transport = typeof RTCPeerConnection === "undefined" ? "unavailable" : "fallback";
 }
 
@@ -90,13 +92,7 @@ function attachDataChannel(next: RTCDataChannel) {
       const sentAt = message.sentAt;
       const hostNow = message.hostNow;
       if (message.type === "clock-pong" && room && localUserId === room.guestId && message.pingId && typeof sentAt === "number" && Number.isFinite(sentAt) && typeof hostNow === "number" && Number.isFinite(hostNow)) {
-        const receivedAt = Date.now();
-        const roundTrip = receivedAt - sentAt;
-        // The lowest-RTT sample is least distorted by queueing on either peer.
-        if (roundTrip >= 0 && roundTrip < bestClockRoundTripMs) {
-          bestClockRoundTripMs = roundTrip;
-          hostClockOffsetMs = hostNow - (sentAt + roundTrip / 2);
-        }
+        hostClock.add(sentAt, hostNow, Date.now());
         return;
       }
       if (message.type !== "action" || !message.event || !room || message.event.roundId !== room.roundState.round?.id) return;
@@ -119,7 +115,8 @@ function sendClockPing(attempt: number) {
   if (!room || localUserId !== room.guestId || dataChannel?.readyState !== "open") return;
   const sentAt = Date.now();
   try { dataChannel.send(JSON.stringify({ type: "clock-ping", pingId: crypto.randomUUID(), sentAt })); } catch { transport = "fallback"; return; }
-  if (attempt < 4) clockPingTimer = window.setTimeout(() => sendClockPing(attempt + 1), 100);
+  // burst of 10 samples, then keep refreshing every 2 s so drift/route changes never desync the DRAW! signal
+  clockPingTimer = window.setTimeout(() => sendClockPing(attempt + 1), attempt < 10 ? 100 : 2000);
 }
 
 async function sendSignal(payload: Record<string, unknown>) {
@@ -422,7 +419,8 @@ export const multiplayer: MultiplayerService = {
   onLiveEvent(listener) { liveListener = listener; return () => { if (liveListener === listener) liveListener = undefined; }; },
   transportStatus: () => transport,
   turnStatus: () => authority.turnStatus,
-  localStartAt: hostStartAt => Date.parse(hostStartAt) - (room?.guestId === localUserId ? hostClockOffsetMs : 0),
+  localStartAt: hostStartAt => Date.parse(hostStartAt) - (room?.guestId === localUserId ? hostClock.offset : 0),
+  clockSync: () => ({ offset: hostClock.offset, rtt: hostClock.rtt, samples: hostClock.count }),
 };
 
 function resolveRpsWinner(host: RpsChoice, guest: RpsChoice) {

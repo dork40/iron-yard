@@ -18,9 +18,9 @@ import { NetIy, type OnlineStart } from "./net-iy";
 import { createModes, modesMenuMarkup } from "./modes"; // [modes] deathmatch / arms race / trainer / killcam / skins
 
 type ArenaResult = { won: boolean; accuracy: number; eliminations: number };
-type Options = { map: ArenaMapId; side: Team; skill: BotSkill; teamSize: 1 | 2 | 3 | 5; length: MatchLength };
+type Options = { map: ArenaMapId; side: Team; skill: BotSkill; teamSize: 1 | 2 | 3 | 5; length: MatchLength; allies: "bots" | "none" };
 const OPT_KEY = "iron-yard-options-v2";
-const loadOptions = (): Options => { try { return { map: "sandstone", side: "attack", skill: "standard", teamSize: 5, length: "short", ...JSON.parse(localStorage.getItem(OPT_KEY) ?? "{}") }; } catch { return { map: "sandstone", side: "attack", skill: "standard", teamSize: 5, length: "short" }; } };
+const loadOptions = (): Options => { try { return { map: "sandstone", side: "attack", skill: "standard", teamSize: 5, length: "short", allies: "bots", ...JSON.parse(localStorage.getItem(OPT_KEY) ?? "{}") }; } catch { return { map: "sandstone", side: "attack", skill: "standard", teamSize: 5, length: "short", allies: "bots" }; } };
 const NAMES = ["Rook", "Vance", "Mako", "Dune", "Hex", "Kilo", "Brick", "Nova", "Ash", "Juno", "Rhett", "Cole", "Wren", "Sable", "Ike", "Dax"];
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]!);
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -42,6 +42,7 @@ export function arenaView() {
         <div><label class="iy-label">YOUR SIDE</label>${opt("side", [["attack", "Attackers"], ["defend", "Defenders"]], o.side)}</div>
         <div><label class="iy-label">TEAM SIZE</label>${opt("teamSize", [["1", "1v1"], ["2", "2v2"], ["3", "3v3"], ["5", "5v5"]], String(o.teamSize))}</div>
         <div><label class="iy-label">BOTS</label>${opt("skill", [["rookie", "Rookie"], ["standard", "Standard"], ["veteran", "Veteran"], ["elite", "Elite"]], o.skill)}</div>
+        <div><label class="iy-label">TEAMMATES</label>${opt("allies", [["bots", "Fill with bots"], ["none", "Solo vs team"]], o.allies)}</div>
         <div><label class="iy-label">MATCH</label>${opt("length", [["short", "Short · first to 7"], ["full", "Full · first to 13"]], o.length)}</div>
       </div>
       <div class="iy-actions"><button class="iy-btn primary" id="iy-play">PLAY</button><button class="iy-btn" id="iy-settings-open">SETTINGS</button><button class="iy-btn ghost" id="arena-return">BACK TO SITE</button></div>
@@ -148,7 +149,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     player = new FpsPlayer(camera, getBoxes); player.body = me.body;
     let id = 1; const names = [...NAMES].sort(() => Math.random() - .5);
     for (const team of (online || modes.populate() ? [] : ["attack", "defend"]) as Team[]) { // [modes] custom rosters
-      const n = team === opts.side ? opts.teamSize - 1 : opts.teamSize;
+      const n = team === opts.side ? (opts.allies === "none" ? 0 : opts.teamSize - 1) : opts.teamSize; // allies "none" = no bot teammates
       for (let i = 0; i < n; i++) { const a = makeActor(id++, names[id % names.length], team, true, getBoxes); actors.push(a); brains.push(makeBrain(a, opts.skill, 1000 + id * 7919)); }
     }
     match = new Match(opts.length, onMatchEvent);
@@ -508,8 +509,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const focusBuy = () => { const it = buyItems(); it.forEach((b, i) => b.classList.toggle("focus", i === buyFocus)); };
   function showBoard(final: boolean, won?: boolean) {
     if (modes.board(final)) return; // [modes] free-for-all board
-    const p = $("iy-board"), row = (a: Actor) => `<tr class="${a === me ? "me" : ""}${a.alive ? "" : " dead"}"><td>${esc(a.name)}${a.hasBomb ? " ◉" : ""}</td><td>$${a.money}</td><td>${a.kills}</td><td>${a.assists}</td><td>${a.deaths}</td></tr>`;
-    const team = (t: Team) => `<section class="t-${t}"><h3>${t === "attack" ? "ATTACKERS" : "DEFENDERS"} <b>${match.score[t]}</b></h3><table><tr><th>PLAYER</th><th>MONEY</th><th>K</th><th>A</th><th>D</th></tr>${actors.filter(a => a.team === t).sort((x, y) => y.kills - x.kills).map(row).join("")}</table></section>`;
+    const p = $("iy-board"), row = (a: Actor) => `<tr class="${a === me ? "me" : ""}${a.alive ? "" : " dead"}"><td>${esc(a.name)}${a.hasBomb ? " ◉" : ""}</td><td>$${a.money}</td><td>${a.kills}</td><td>${a.assists}</td><td>${a.deaths}</td>${net.active ? `<td class="ping">${a.isBot ? "BOT" : net.pingOf(a.id) ?? "–"}</td>` : ""}</tr>`;
+    const team = (t: Team) => `<section class="t-${t}"><h3>${t === "attack" ? "ATTACKERS" : "DEFENDERS"} <b>${match.score[t]}</b></h3><table><tr><th>PLAYER</th><th>MONEY</th><th>K</th><th>A</th><th>D</th>${net.active ? "<th>PING</th>" : ""}</tr>${actors.filter(a => a.team === t).sort((x, y) => y.kills - x.kills).map(row).join("")}</table></section>`;
     p.innerHTML = `<div class="iy-board-card">${final ? `<h2 class="${won ? "good" : "bad"}">${won ? "VICTORY" : "DEFEAT"}</h2><p>Accuracy ${shots ? Math.round(hits / shots * 100) : 0}% · ${kills} kills</p>` : `<h2>ROUND ${match.round} · ${maps[world!.data.id].name}</h2>`}
       <div class="iy-teams">${team(me.team)}${team(me.team === "attack" ? "defend" : "attack")}</div>
       ${final ? `<div class="iy-actions"><button class="iy-btn primary" id="iy-again">PLAY AGAIN</button><button class="iy-btn ghost" id="iy-leave">MAIN MENU</button></div>` : ""}</div>`;
