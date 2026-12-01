@@ -4,15 +4,15 @@
 //   window event "hn:audio-settings" (detail = settings) fires on every change.
 export type AudioSettings = { v?: number; master: number; music: number; effects: number; ambience: number; muted: boolean; musicOff?: boolean };
 const KEY = "hn-audio";
-const defaults: AudioSettings = { master: .8, music: .45, effects: .9, ambience: .5, muted: false };
+const defaults: AudioSettings = { master: .8, music: .25, effects: .9, ambience: .5, muted: false };
 let settings: AudioSettings = read();
 function read(): AudioSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<AudioSettings> | null;
     const legacyMuted = localStorage.getItem("high-noon-muted") === "true";
     // v2: everyone starts with music at 40% once (older saved volumes are reset to the new default)
-    const fresh = saved && (saved as { v?: number }).v === 2 ? saved : { ...(saved ?? {}), music: defaults.music };
-    return { ...defaults, ...fresh, v: 2, muted: legacyMuted || !!saved?.muted } as AudioSettings;
+    const fresh = saved && (saved as { v?: number }).v === 3 ? saved : { ...(saved ?? {}), music: defaults.music };
+    return { ...defaults, ...fresh, v: 3, muted: legacyMuted || !!saved?.muted } as AudioSettings;
   } catch { return { ...defaults }; }
 }
 export function audioSettings() { return settings; }
