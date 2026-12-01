@@ -864,23 +864,27 @@ function syncMultiplayerRound(shared: MultiplayerRound) {
   if (multiplayerSignal?.roundId === shared.id) return;
   const activateSignal = () => {
     const current = multiplayerRoom?.roundState.round;
-    if (!current || current.id !== shared.id || current.winner) return;
+    if (!current || current.id !== shared.id || current.winner || multiplayerSignal?.roundId === shared.id) return;
     // Render the local signal first; only then start this browser's reaction clock.
     // The clock gets a real start time before anything else runs, so a press can never be measured from 0
     // (that showed page-uptime "reactions" like 95625 ms); it's re-stamped right after the signal is drawn.
     const signal = { roundId: shared.id, at: performance.now() }; multiplayerSignal = signal;
-    if ((current.gameMode ?? multiplayerRoom?.mode) === "word-duel") wordChoices = shuffledWords();
+    if ((current.gameMode ?? multiplayerRoom?.mode) === "word-duel") wordChoices = shuffledWords(shared.id); // same order on both screens
     render();
     signal.at = performance.now();
     playSound("signal");
   };
   // Convert the synchronized wall-clock target to this document's monotonic clock once.
   const targetAt = performance.now() + Math.max(0, multiplayer.localStartAt(shared.startAt) - Date.now());
+  // Sleep until ~2 frames before the shared instant, then flip the signal inside the animation frame that will be
+  // presented closest to it (both screens show DRAW! within half a frame of the synchronized time, not "timer + up
+  // to one frame"). A late timer backs up rAF in background/throttled tabs.
   const armSignal = () => {
     const remaining = targetAt - performance.now();
-    if (remaining > 20) { drawTimer = window.setTimeout(armSignal, remaining - 12); return; }
-    if (remaining > 0) { drawTimer = window.setTimeout(armSignal, remaining); return; }
-    activateSignal();
+    if (remaining > 40) { drawTimer = window.setTimeout(armSignal, remaining - 34); return; }
+    const onFrame = (ts: number) => { if (ts >= targetAt - 8) activateSignal(); else requestAnimationFrame(onFrame); };
+    requestAnimationFrame(onFrame);
+    drawTimer = window.setTimeout(activateSignal, Math.max(0, remaining) + 60);
   };
   if (!shared.winner) {
     armSignal();
@@ -1290,9 +1294,11 @@ function finish(result: DuelResult) {
   render();
 }
 
-function shuffledWords() {
+function shuffledWords(seedKey?: string) {
   const words = ["SHOOT", "DRAW", "POW"];
-  for (let i = words.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [words[i], words[j]] = [words[j]!, words[i]!]; }
+  // online rounds seed the order from the shared round id so both players see the same layout
+  const rnd = seedKey ? mulberry32([...seedKey].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261)) : Math.random;
+  for (let i = words.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [words[i], words[j]] = [words[j]!, words[i]!]; }
   return words;
 }
 function patchWordSignal(word: string) {

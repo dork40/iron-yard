@@ -9,10 +9,12 @@ import { Match, RULES, type MatchEvent } from "../shared/match.js";
 import { NavGrid } from "../shared/nav.js";
 import { MOVE } from "../shared/player.js";
 import { gear, inaccuracy, isWeapon, weapons, type Gear, type Team, type WeaponId } from "../shared/weapons.js";
-import type { NetEvent, NetMode, PackedActor, RosterEntry, Snapshot } from "../shared/net-protocol.js";
+import { IY_INPUT_HZ, IY_MAX_REWIND_MS, type BotSkillId, type NetEvent, type NetMode, type PackedActor, type RosterEntry, type Snapshot } from "../shared/net-protocol.js";
 
-export type HumanInput = { p: [number, number, number]; yaw: number; pitch: number; cr: number; slot: "primary" | "secondary" | "melee"; use: boolean; at: number };
-type Seat = { actor: Actor; human: boolean; input?: HumanInput; pendingShots: { yaw: number; pitch: number }[]; lastPosAt: number; respawnAt: number; fixes: number };
+export type HumanInput = { s: number; p: [number, number, number]; yaw: number; pitch: number; cr: number; slot: "primary" | "secondary" | "melee"; use: boolean; at: number };
+type Seat = { actor: Actor; human: boolean; input?: HumanInput; pendingShots: { yaw: number; pitch: number; vt?: number }[]; lastPosAt: number; respawnAt: number; fixes: number; seq: number; accSeq: number; seqT0: number; seq0: number; ping: number };
+/** one past world state per tick for lag compensation: id -> x, y, z, crouch, alive */
+type HistFrame = { t: number; a: Map<number, [number, number, number, number, boolean]> };
 /** QA only: accept any client position (automated multi-client tests teleport). Never set in production. */
 const DEV_TELEPORT = process.env.IY_DEV_TELEPORT === "1" && process.env.NODE_ENV !== "production";
 const DM_TIME = 10 * 60, DM_KILLS = 40, DM_RESPAWN = 2500;
@@ -28,16 +30,18 @@ export class IyGame {
   smokes: { pos: THREE.Vector3; until: number }[] = [];
   dmEnds = 0; dmScore: Record<Team, number> = { attack: 0, defend: 0 };
   /** per-human private events (fixes) */
-  fixes = new Map<number, [number, number, number]>();
+  fixes = new Map<number, { s: number; p: [number, number, number] }>();
+  history: HistFrame[] = [];
+  lagComp = { shots: 0, rewound: 0, avgRewindMs: 0 };
 
-  constructor(readonly mode: NetMode, map: ArenaMapId, roster: RosterEntry[]) {
+  constructor(readonly mode: NetMode, map: ArenaMapId, roster: RosterEntry[], readonly skill: BotSkillId = "standard") {
     this.data = maps[map] ?? maps.sandstone; this.boxes = solidBoxes(this.data);
     const [w, d] = this.data.size; this.nav = new NavGrid(-w / 2 + .6, -d / 2 + .6, w / 2 - .6, d / 2 - .6, this.boxes);
     const getBoxes = () => this.boxes;
     for (const r of roster) {
       const a = makeActor(r.id, r.name, r.team, r.bot, getBoxes);
-      this.seats.push({ actor: a, human: !r.bot, pendingShots: [], lastPosAt: 0, respawnAt: 0, fixes: 0 });
-      if (r.bot) this.brains.push(makeBrain(a, "standard", 1000 + r.id * 7919));
+      this.seats.push({ actor: a, human: !r.bot, pendingShots: [], lastPosAt: 0, respawnAt: 0, fixes: 0, seq: 0, accSeq: 0, seqT0: 0, seq0: 0, ping: 0 });
+      if (r.bot) this.brains.push(makeBrain(a, skill, 1000 + r.id * 7919));
     }
     this.match = new Match("short", e => this.onMatchEvent(e));
     const now = performance.now();
@@ -50,7 +54,7 @@ export class IyGame {
   emit(e: NetEvent) { this.events.push(e); }
 
   /** A human left: a bot takes over their body. */
-  botify(id: number) { const s = this.seat(id); if (!s || !s.human) return; s.human = false; s.actor.isBot = true; s.actor.name += " (bot)"; const b = makeBrain(s.actor, "standard", 77 + id); b.aimYaw = s.actor.yaw; this.brains.push(b); }
+  botify(id: number) { const s = this.seat(id); if (!s || !s.human) return; s.human = false; s.actor.isBot = true; s.actor.name += " (bot)"; const b = makeBrain(s.actor, this.skill, 77 + id); b.aimYaw = s.actor.yaw; this.brains.push(b); }
   humans() { return this.seats.filter(s => s.human).length; }
 
   // ── spawning ──
@@ -71,7 +75,7 @@ export class IyGame {
     a.body.pos.set(x, y, z); a.body.vel.set(0, 0, 0); a.body.grounded = true; a.body.crouch = 0; a.yaw = yaw; a.pitch = 0;
     if (this.mode === "dm") { a.alive = true; a.health = 100; a.armor = 100; a.helmet = true; a.money = 16000; a.hasBomb = false; if (fresh) { a.primary = a.team === "attack" ? "ak" : "m4"; a.ammo = {}; } }
     a.slot = a.primary ? "primary" : "secondary"; this.equip(a, a.slot, true);
-    const s = this.seat(a.id); if (s) { s.lastPosAt = performance.now(); s.pendingShots = []; s.input = undefined; }
+    const s = this.seat(a.id); if (s) { s.lastPosAt = performance.now(); s.pendingShots = []; s.input = undefined; s.accSeq = 0; }
     const b = this.brains.find(x => x.actor === a); if (b) { b.aimYaw = yaw; b.aimPitch = 0; b.target = undefined; b.path = []; }
     this.emit({ e: "spawn", id: a.id, p: [r2(x), r2(y), r2(z)], yaw: r2(yaw) });
   }
@@ -117,8 +121,30 @@ export class IyGame {
     const z = this.data.buyZones[a.team], p = a.body.pos;
     return p.x > z[0] - 6 && p.x < z[1] + 6 && p.z > z[2] - 6 && p.z < z[3] + 6;
   }
-  private shoot(a: Actor, now: number, yaw: number, pitch: number): boolean {
+  /** Lag compensation: move every other actor back to where they were at server time t (what the shooter saw), trace, restore. */
+  private tracedAt(a: Actor, origin: THREE.Vector3, dir: THREE.Vector3, spec: Parameters<typeof traceShot>[3], t?: number) {
+    if (t === undefined || !this.history.length) return traceShot(a, origin, dir, spec, this.actors, this.boxes, false);
+    const h = this.history; let i = h.length - 1; while (i > 0 && h[i - 1].t >= t) i--; // h[i] = first frame at/after t
+    const f1 = h[i], f0 = i > 0 ? h[i - 1] : f1, k = f1.t > f0.t ? Math.max(0, Math.min(1, (t - f0.t) / (f1.t - f0.t))) : 1;
+    const saved: [Actor, number, number, number, number, boolean][] = [];
+    for (const o of this.actors) {
+      if (o === a) continue; const p0 = f0.a.get(o.id), p1 = f1.a.get(o.id); if (!p0 || !p1) continue;
+      saved.push([o, o.body.pos.x, o.body.pos.y, o.body.pos.z, o.body.crouch, o.alive]);
+      o.body.pos.set(p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k, p0[2] + (p1[2] - p0[2]) * k); o.body.crouch = k < .5 ? p0[3] : p1[3];
+      o.alive = o.alive && (k < .5 ? p0[4] : p1[4]); // can't hit someone who wasn't there yet; can't revive the dead
+    }
+    try { return traceShot(a, origin, dir, spec, this.actors, this.boxes, false); }
+    finally { for (const [o, x, y, z, cr, alive] of saved) { o.body.pos.set(x, y, z); o.body.crouch = cr; o.alive = alive; } }
+  }
+  private record(now: number) {
+    const m = new Map<number, [number, number, number, number, boolean]>();
+    for (const a of this.actors) m.set(a.id, [a.body.pos.x, a.body.pos.y, a.body.pos.z, a.body.crouch, a.alive]);
+    this.history.push({ t: now, a: m }); while (this.history.length && now - this.history[0].t > 1000) this.history.shift();
+  }
+  private shoot(a: Actor, now: number, yaw: number, pitch: number, vt?: number): boolean {
     const w = a.weapon; if (!w.canFire(now)) return false;
+    let rewindTo: number | undefined;
+    if (vt !== undefined && Number.isFinite(vt)) { rewindTo = Math.max(now - IY_MAX_REWIND_MS, Math.min(now, vt)); const L = this.lagComp; L.shots++; L.rewound += now - rewindTo; L.avgRewindMs = Math.round(L.rewound / L.shots); }
     if (w.spec.slot !== "melee" && w.ammo <= 0) { if (w.reserve > 0) w.reload(() => undefined); return false; }
     w.fired(now); const spec = w.spec;
     const spread = inaccuracy(spec, a.body.speed2d() / spec.maxSpeed, a.body.crouch > .5, !a.body.grounded, Boolean(spec.scope) && !a.isBot ? true : Boolean(spec.scope));
@@ -126,7 +152,7 @@ export class IyGame {
     for (let p = 0; p < (spec.pellets ?? 1); p++) {
       const r = Math.sqrt(Math.random()) * spread, th = Math.random() * Math.PI * 2;
       const dir = aimDir(yaw + Math.cos(th) * r, pitch + Math.sin(th) * r);
-      const res = traceShot(a, origin, dir, spec, this.actors, this.boxes, false);
+      const res = this.tracedAt(a, origin, dir, spec, rewindTo);
       if (p < 3) ends.push([r2(res.end.x), r2(res.end.y), r2(res.end.z)]);
       if (res.victim) {
         const v = res.victim, dead = applyDamage(v, a, res.damage, res.armorDamage, now);
@@ -173,20 +199,27 @@ export class IyGame {
   input(id: number, inp: Omit<HumanInput, "at">) {
     const s = this.seat(id); if (!s || !s.human) return;
     const a = s.actor, now = performance.now();
+    if (inp.s <= s.seq) return; // duplicate / reordered command
+    const steps = s.accSeq ? inp.s - s.accSeq : 1; s.seq = inp.s; // steps since the last ACCEPTED position
+    // anti speed-hack: sequence numbers can't advance faster than the fixed input rate (+ slack for bursts after a stall)
+    // (re-anchor when the client fell far behind, e.g. a backgrounded tab, so it can't bank time for a burst)
+    if (!s.seqT0 || inp.s - s.seq0 < (now - s.seqT0) * IY_INPUT_HZ / 1000 - 30) { s.seqT0 = now; s.seq0 = inp.s; }
+    const budgetOk = inp.s - s.seq0 <= (now - s.seqT0) * IY_INPUT_HZ / 1000 + 24;
     s.input = { ...inp, at: now };
     a.yaw = inp.yaw; a.pitch = Math.max(-1.53, Math.min(1.53, inp.pitch)); a.body.crouch = Math.max(0, Math.min(1, inp.cr));
     if (inp.slot !== a.slot && a.alive) this.equip(a, inp.slot);
     if (!a.alive) return;
-    // movement validation: plausible distance since the last accepted sample, inside the map, not inside a wall
-    const [x, y, z] = inp.p, dt = Math.min(1, (now - s.lastPosAt) / 1000), frozen = this.match.phase === "freeze";
-    const dist = Math.hypot(x - a.body.pos.x, z - a.body.pos.z), allowed = DEV_TELEPORT ? Infinity : frozen ? .4 : 9 * dt + .75;
+    // movement validation per fixed input step (not arrival time, so network jitter never causes false corrections):
+    // plausible distance for the elapsed command count, inside the map, not inside a wall
+    const [x, y, z] = inp.p, dt = Math.min(1, steps / IY_INPUT_HZ), frozen = this.match.phase === "freeze";
+    const dist = Math.hypot(x - a.body.pos.x, z - a.body.pos.z), allowed = DEV_TELEPORT ? Infinity : frozen ? .4 : 9 * dt + .5;
     const [w, d] = this.data.size, inside = Math.abs(x) < w / 2 && Math.abs(z) < d / 2 && y > -1 && y < 25;
     const r = MOVE.radius * .5, solid = this.boxes.some(b => x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ && y + 1 > b.minY && y + .05 < b.maxY);
-    if (dist <= allowed && inside && !solid) {
-      const k = dt > 0 ? 1 / Math.max(dt, 1 / 60) : 0;
+    if (dist <= allowed && inside && !solid && budgetOk) {
+      const k = 1 / Math.max(dt, 1 / 60);
       a.body.vel.set((x - a.body.pos.x) * k, (y - a.body.pos.y) * k, (z - a.body.pos.z) * k); a.body.vel.clampLength(0, 12);
-      a.body.pos.set(x, y, z); a.body.grounded = Math.abs(a.body.vel.y) < .5; s.lastPosAt = now;
-    } else if (now - s.lastPosAt > 120) { this.fixes.set(id, [r2(a.body.pos.x), r2(a.body.pos.y), r2(a.body.pos.z)]); s.lastPosAt = now; }
+      a.body.pos.set(x, y, z); a.body.grounded = Math.abs(a.body.vel.y) < .5; s.lastPosAt = now; s.accSeq = inp.s;
+    } else if (now - s.lastPosAt > 100) { this.fixes.set(id, { s: inp.s, p: [r2(a.body.pos.x), r2(a.body.pos.y), r2(a.body.pos.z)] }); s.lastPosAt = now; s.fixes++; }
     // use: plant / defuse / pick up the bomb
     if (this.mode === "bomb") {
       const site = this.data.sites.find(st => inRect(a.body.pos, st.rect));
@@ -194,7 +227,7 @@ export class IyGame {
       if (inp.use && this.match.phase === "planted" && this.match.bomb && a.team === "defend" && Math.hypot(a.body.pos.x - this.match.bomb.x, a.body.pos.z - this.match.bomb.z) < 1.5) this.match.beginDefuse(a, now); else this.match.cancelDefuse(a);
     }
   }
-  shot(id: number, yaw: number, pitch: number) { const s = this.seat(id); if (s?.human && s.actor.alive && s.pendingShots.length < 4) s.pendingShots.push({ yaw, pitch }); }
+  shot(id: number, yaw: number, pitch: number, vt?: number) { const s = this.seat(id); if (s?.human && s.actor.alive && s.pendingShots.length < 4) s.pendingShots.push({ yaw, pitch, vt }); }
   reload(id: number) { const a = this.seat(id)?.actor; if (a?.alive) a.weapon.reload(() => undefined); }
   buyFor(id: number, item: string) { const a = this.seat(id)?.actor; if (a && this.canBuy(a, performance.now())) this.buy(a, item); }
   nade(id: number, kind: "he" | "flash" | "smoke", yaw: number, pitch: number) {
@@ -252,7 +285,7 @@ export class IyGame {
       if (!s.human || !s.actor.alive) continue;
       const a = s.actor;
       if (s.input && now - s.input.at > 400) a.body.vel.set(0, 0, 0); // stale input: stand still
-      while (s.pendingShots.length && !frozen && a.weapon.canFire(now)) { const sh = s.pendingShots.shift()!; this.shoot(a, now, sh.yaw, sh.pitch); }
+      while (s.pendingShots.length && !frozen && a.weapon.canFire(now)) { const sh = s.pendingShots.shift()!; this.shoot(a, now, sh.yaw, sh.pitch, sh.vt); }
       if (s.pendingShots.length && (frozen || a.weapon.reloading || (a.weapon.spec.slot !== "melee" && a.weapon.ammo <= 0))) s.pendingShots.length = 0;
       if (this.droppedBomb && a.team === "attack" && a.body.pos.distanceTo(this.droppedBomb.clone().setY(a.body.pos.y)) < 1.1) { a.hasBomb = true; this.droppedBomb = undefined; }
       this.footsteps(a, now);
@@ -274,6 +307,7 @@ export class IyGame {
       this.footsteps(a, now);
     }
     this.updateNades(dt, now);
+    this.record(now);
   }
   private stepAt = new Map<number, number>();
   private footsteps(a: Actor, now: number) {
@@ -288,7 +322,7 @@ export class IyGame {
     const a: PackedActor[] = this.actors.map(x => [x.id, r2(x.body.pos.x), r2(x.body.pos.y), r2(x.body.pos.z), r2(x.yaw), r2(x.pitch), r2(x.body.crouch), x.alive ? 1 : 0, Math.ceil(x.health), Math.ceil(x.armor), x.helmet ? 1 : 0, x.weapon.spec.id, x.money, x.kills, x.deaths, x.assists, x.hasBomb ? 1 : 0, x.team === "attack" ? 0 : 1]);
     const job = m.planting ? { id: m.planting.by.id, kind: "plant" as const, left: Math.max(0, (m.planting.endsAt - now) / 1000), total: RULES.plantTime } : m.defusing ? { id: m.defusing.by.id, kind: "defuse" as const, left: Math.max(0, (m.defusing.endsAt - now) / 1000), total: m.defusing.by.kit ? RULES.defuseKit : RULES.defuse } : undefined;
     return {
-      t: "snap", ph: m.phase, left: r2(m.timeLeft(now)), buyLeft: this.mode === "dm" ? 999 : r2(Math.max(0, (m.roundStarted + RULES.buyWindow * 1000 - now) / 1000)), rnd: m.round,
+      t: "snap", st: Math.round(now * 10) / 10, ack: this.seat(forId)?.seq ?? 0, pg: this.seats.filter(s => s.human).map(s => [s.actor.id, Math.round(s.ping)] as [number, number]), ph: m.phase, left: r2(m.timeLeft(now)), buyLeft: this.mode === "dm" ? 999 : r2(Math.max(0, (m.roundStarted + RULES.buyWindow * 1000 - now) / 1000)), rnd: m.round,
       sc: this.mode === "dm" ? { ...this.dmScore } : { ...m.score },
       ...(m.bomb ? { bomb: { p: [r2(m.bomb.x), r2(m.bomb.y), r2(m.bomb.z)] as [number, number, number], site: m.bomb.site, left: r2((m.bomb.explodesAt - now) / 1000) } } : {}),
       ...(this.droppedBomb ? { dropped: [r2(this.droppedBomb.x), r2(this.droppedBomb.y), r2(this.droppedBomb.z)] as [number, number, number] } : {}),

@@ -216,7 +216,7 @@ export function createModes(ctx: ModeCtx) {
       root.dataset.mode = active; finished = false; headshots = 0;
       modeRules.ffa = ffa(); modeRules.invulnerable = (a, now) => ffa() && prot(a, now);
       deadAt.clear(); protectedUntil.clear(); level.clear(); roam.clear(); kc.reset(); trainer.stop(); mpanel.hidden = true; top3.hidden = !ffa();
-      if (ranked) return { ...o, skill: "veteran", teamSize: 5, length: "full" };
+      if (ranked) return { ...o, skill: "veteran", teamSize: 5, length: "full", allies: "bots" }; // ranked always 5v5 with bot teammates
       if (active === "trainer") return { ...o, map: "aim-range", teamSize: 1 };
       if (o.map === "aim-range") return { ...o, map: "iron-yard" };
       return o;
