@@ -1,4 +1,4 @@
-import { musicOn, toggleMusic } from "./audio/mixer";
+import { musicOn, setAudio, toggleMusic } from "./audio/mixer";
 import "./style.css";
 import { mountSocial } from "./social";
 import { aiBottleScore, aiRpsChoice, bottleMissPenalty, bottleRoundMs, bottleScore, bottleTargetMs, bottlesPerWave, createBottleSchedule, createRoundTiming, falseStart, ghostStarterTargetMs, randomBetween, randomDuelWord, resolveRps, resolveShot, rpsDecisionMs, settings } from "./game/rules";
@@ -522,7 +522,7 @@ function render() {
   }
   root.querySelectorAll<HTMLElement>("[data-page]").forEach(button => button.addEventListener("click", () => nav(button.dataset.page as Page)));
   root.querySelectorAll<HTMLElement>("[data-mode]").forEach(button => button.addEventListener("click", () => { mode = button.dataset.mode as GameMode; render(); }));
-  root.querySelector("#sound-toggle")?.addEventListener("click", () => { toggleMuted(); render(); });
+  root.querySelectorAll("#sound-toggle").forEach(b => b.addEventListener("click", () => { toggleMuted(); setAudio({ muted: isMuted() }); window.dispatchEvent(new Event("hn:mute-changed")); render(); }));
   root.querySelectorAll("#music-toggle").forEach(b => b.addEventListener("click", () => { toggleMusic(); render(); }));
   root.querySelectorAll<HTMLButtonElement>("[data-rps-choice]").forEach(button => button.addEventListener("click", () => chooseRps(button.dataset.rpsChoice as RpsChoice)));
   root.querySelectorAll<HTMLElement>("[data-ai-difficulty]").forEach(button => button.addEventListener("click", () => { aiDifficulty = button.dataset.aiDifficulty as AiDifficulty; render(); }));
