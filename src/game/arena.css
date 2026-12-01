@@ -189,3 +189,8 @@
 @media (max-width: 760px) { .iy-modes { grid-template-columns: 1fr 1fr; } .iy-results .iy-res-grid { grid-template-columns: 1fr 1fr; } .iy-inv-row { grid-template-columns: 1fr; } }
 .iy-crate .iy-actions { justify-content: center; }
 .iy[data-cine] .iy-cross, .iy[data-cine] .iy-radar, .iy[data-cine] .iy-spec, .iy[data-cine] .iy-bottom-l, .iy[data-cine] .iy-bottom-r, .iy[data-cine] .iy-bomb, .iy[data-cine] .iy-scope, .iy[data-cine] .iy-center { display: none !important; }
+
+/* Buy menu / scoreboard sit above the touch sticks and buttons (they were drawn on top of the shop). */
+.iy-panel { z-index: 4; }
+.iy-touch-pause, .iy-touch-buy { z-index: 5; }
+@media (pointer: coarse) { .iy-panel { padding-top: 58px; } }

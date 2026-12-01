@@ -449,7 +449,18 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const endStick = (e: PointerEvent) => { if (e.pointerId !== touch.stickId) return; touch.stickId = -1; touch.x = touch.y = 0; stick.style.transform = ""; stickBase.classList.remove("on"); };
   stickArea.addEventListener("pointerup", endStick); stickArea.addEventListener("pointercancel", endStick);
   lookArea.addEventListener("pointerdown", e => { touch.lookId = e.pointerId; touch.lx = e.clientX; touch.ly = e.clientY; lookArea.setPointerCapture(e.pointerId); });
-  lookArea.addEventListener("pointermove", e => { if (e.pointerId !== touch.lookId) return; look((e.clientX - touch.lx) * 2.2 * settings.touch.horizontalSensitivity, (e.clientY - touch.ly) * 2.2 * settings.touch.verticalSensitivity); touch.lx = e.clientX; touch.ly = e.clientY; });
+  // Touch look has its own speed, independent of mouse sensitivity: about a half turn per screen-width swipe,
+  // plus acceleration so a quick flick turns much further than a slow drag (fine aim stays precise).
+  let lookT = 0;
+  lookArea.addEventListener("pointermove", e => {
+    if (e.pointerId !== touch.lookId) return;
+    const dx = e.clientX - touch.lx, dy = e.clientY - touch.ly, now = e.timeStamp, dt = Math.max(4, now - (lookT || now - 16)); lookT = now;
+    const speed = Math.hypot(dx, dy) / dt; // px per ms
+    const accel = 1 + Math.min(1.6, Math.max(0, speed - .35) * 1.4);
+    const base = Math.PI / Math.max(320, innerWidth) * 1.1; // radians per px
+    look(dx * accel * settings.touch.horizontalSensitivity, dy * accel * settings.touch.verticalSensitivity * .85, base);
+    touch.lx = e.clientX; touch.ly = e.clientY;
+  });
   const endLook = (e: PointerEvent) => { if (e.pointerId === touch.lookId) touch.lookId = -1; };
   lookArea.addEventListener("pointerup", endLook); lookArea.addEventListener("pointercancel", endLook);
   root.querySelectorAll<HTMLButtonElement>("[data-t]").forEach(btn => {
@@ -515,7 +526,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       <label>Mouse sensitivity (CS2 scale) <input type="range" id="st-sens" min="0.0001" max="0.004" step="0.00002" value="${s.sensitivity}"><output>${(s.sensitivity / 0.000384).toFixed(2)}</output></label>
       <label>Field of view <input type="range" id="st-fov" min="65" max="110" step="1" value="${s.fov}"><output>${s.fov}°</output></label>
       <label>Controller look speed <input type="range" id="st-pad" min="1" max="8" step=".1" value="${(s as FpsSettings & { padSpeed?: number }).padSpeed ?? 3.6}"><output>${((s as FpsSettings & { padSpeed?: number }).padSpeed ?? 3.6).toFixed(1)}</output></label>
-      <label>Touch look speed <input type="range" id="st-touch" min=".3" max="3" step=".05" value="${s.touch.horizontalSensitivity}"><output>${s.touch.horizontalSensitivity.toFixed(2)}</output></label>
+      <label>Touch look speed <input type="range" id="st-touch" min=".3" max="4" step=".05" value="${s.touch.horizontalSensitivity}"><output>${s.touch.horizontalSensitivity.toFixed(2)}</output></label>
       <label>Graphics <select id="st-gfx"><option value="low"${s.graphics.quality === "low" ? " selected" : ""}>Low (fast)</option><option value="medium"${s.graphics.quality === "medium" ? " selected" : ""}>Medium</option><option value="high"${s.graphics.quality === "high" ? " selected" : ""}>High</option></select></label>
       <label>Crosshair color <input type="color" id="st-cross" value="${s.crosshair.color}"></label>
     </div><div class="iy-actions"><button class="iy-btn primary" id="st-done">DONE</button></div></div>`;
@@ -626,7 +637,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
         // light aim assist: slow the stick when the crosshair is near an enemy
         let assist = 1; const fwd = aimDir(player.yaw, player.pitch);
         for (const a of actors) if (a.alive && a.team !== me.team) { const to = eyeOf(a).sub(camera.position).normalize(); if (fwd.dot(to) > .995 && canSee(camera.position, eyeOf(a), boxes)) assist = .55; }
-        if (first) look(ps.lookX * padSpeed * 260 * realDtRef * assist, ps.lookY * padSpeed * 200 * realDtRef * assist, settings.sensitivity);
+        if (first) look(ps.lookX * padSpeed * 260 * realDtRef * assist, ps.lookY * padSpeed * 200 * realDtRef * assist, .0022); // controller speed is its own setting, not tied to mouse sensitivity
       }
       if (ps.ads && !me.weapon.spec.scope) adsHeld = true; else if (ps.connected && !ps.ads && !me.weapon.spec.scope && !keys.size) adsHeld = adsHeld && !ps.connected;
       if (first && pad.pressed.has("lt") && me.weapon.spec.scope) toggleScope();

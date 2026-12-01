@@ -1,4 +1,6 @@
+import { musicOn, toggleMusic } from "./audio/mixer";
 import "./style.css";
+import { mountSocial } from "./social";
 import { aiBottleScore, aiRpsChoice, bottleMissPenalty, bottleRoundMs, bottleScore, bottleTargetMs, bottlesPerWave, createBottleSchedule, createRoundTiming, falseStart, ghostStarterTargetMs, randomBetween, randomDuelWord, resolveRps, resolveShot, rpsDecisionMs, settings } from "./game/rules";
 import { isMuted, loadMuted, playSound, toggleMuted } from "./game/audio";
 import { aiTrailScore, createTrail, isValidTrailScore, scoreTrail, type TrailPoint } from "./game/trail";
@@ -12,6 +14,7 @@ import { accountPanel, avatarColors, dailyBody, esc, installCta, leaderboardBody
 type ArenaModule = typeof import("./game/arena");
 let arenaModule: ArenaModule | undefined;
 let arenaLoading: Promise<void> | undefined;
+function musicButton() { const on = musicOn(); return `<button id="music-toggle" class="nav-link sound music-toggle${on ? "" : " off"}" aria-label="${t(on ? "Turn music off" : "Turn music on")}" aria-pressed="${!on}" title="${t(on ? "Music on" : "Music off")}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 18V5l11-2v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="17" cy="16" r="3" fill="currentColor"/>${on ? "" : '<path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'}</svg></button>`; }
 function loadArena() {
   arenaLoading ??= import("./game/arena").then(module => { arenaModule = module; if (page === "game" && mode === "arena-skirmish") render(); }).catch(() => { arenaLoading = undefined; });
   return arenaLoading;
@@ -21,11 +24,16 @@ import { authority } from "./services/authority";
 import { westernScene } from "./ui/scene";
 import { bottleSvg, glyph, hint, logo, modeIcon, rpsIcons, soundIcon, star } from "./ui/hud";
 import { flash, gunshotJuice, popText, sfx, shake, shatter } from "./ui/fx";
+import { initSiteSettings } from "./a11y";
+import { t } from "./i18n";
 import { onPad, onPadConnection, onPadFrame, padState, type PadButton } from "./input/gamepad";
+import { initErrorReporting } from "./services/errors";
+import { mountSiteExtras } from "./ui/whatsnew";
 import type { AiDifficulty, DuelResult, DirectGameMode, GameMode, LocalModeStats, MultiplayerGameMode, MultiplayerRound, PlayerProfile, Room, Round, RpsChoice } from "./types";
 
 type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile" | "leaderboard" | "daily" | "stats";
-const appVersion = "6.0.0";
+const appVersion = "6.1.0";
+initErrorReporting(appVersion);
 registerServiceWorker();
 const root = document.querySelector<HTMLDivElement>("#app")!;
 const mobileViewport = window.matchMedia("(max-width: 700px)");
@@ -194,7 +202,7 @@ function seriesChampionView(won: boolean, multiplayer = false, canRematch = true
 function layout(content: string) {
   const navButton = (target: Page, label: string, extra = "") => `<button class="nav-link${extra}" data-page="${target}"${page === target ? " aria-current=\"page\"" : ""}>${label}</button>`;
   return `<main class="shell site-shell page-${page}">
-    <header class="masthead"><button class="brand" data-page="home" aria-label="High Noon Showdown title screen">${star(18)}<span class="brand-text"><b>HIGH NOON</b><em>SHOWDOWN</em></span></button><nav aria-label="Primary navigation">${navButton("mode-select", "PLAY")}${navButton("multiplayer", "ONLINE")}${navButton("daily", "DAILY")}${navButton("leaderboard", "BOARDS", " nav-wide")}${navButton("profile", "PROFILE")}${navButton("how-to", "RULES", " nav-wide")}<button id="sound-toggle" class="nav-link sound" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></nav></header>
+    <header class="masthead"><button class="brand" data-page="home" aria-label="${t("High Noon Showdown title screen")}">${star(18)}<span class="brand-text"><b>HIGH NOON</b><em>SHOWDOWN</em></span></button><nav aria-label="${t("Primary navigation")}">${navButton("mode-select", t("PLAY"))}${navButton("multiplayer", t("ONLINE"))}${navButton("daily", t("DAILY"))}${navButton("leaderboard", t("BOARDS"), " nav-wide")}${navButton("profile", t("PROFILE"))}${navButton("how-to", t("RULES"), " nav-wide")}${musicButton()}<button id="sound-toggle" class="nav-link sound" aria-label="${t(isMuted() ? "Enable sound" : "Mute sound")}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></nav></header>
     ${content}
     <footer><span>HIGH NOON SHOWDOWN</span><span class="pad-legend">${hint("ESC · BACK", "", `${glyph("b")} BACK · ${glyph("start")} MENU`)}</span><span>v${appVersion}</span></footer>
   </main>`;
@@ -236,25 +244,25 @@ function homeView() {
   return `<main class="title-screen">
     <div class="title-art">${westernScene("title")}</div>
     <div class="title-shade"></div>
-    <header class="title-top"><span>v${appVersion}</span><button id="sound-toggle" class="nav-link sound" aria-label="${isMuted() ? "Enable sound" : "Mute sound"}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></header>
+    <header class="title-top"><span>v${appVersion}</span>${musicButton()}<button id="sound-toggle" class="nav-link sound" aria-label="${t(isMuted() ? "Enable sound" : "Mute sound")}" aria-pressed="${isMuted()}">${soundIcon(isMuted())}</button></header>
     <section class="title-center">
       ${logo("big")}
-      <p class="title-tag">One bell. One shot. Seven ways to settle it.</p>
-      <nav class="title-menu" aria-label="Main menu">
-        <button class="play-button" data-page="mode-select" data-autofocus>PLAY</button>
+      <p class="title-tag">${t("One bell. One shot. Seven ways to settle it.")}</p>
+      <nav class="title-menu" aria-label="${t("Main menu")}">
+        <button class="play-button" data-page="mode-select" data-autofocus>${t("PLAY")}</button>
         <div class="title-links">
-          <button class="menu-link" data-page="multiplayer">ONLINE DUEL</button>
+          <button class="menu-link" data-page="multiplayer">${t("ONLINE DUEL")}</button>
           <button class="menu-link" id="home-iron-yard">IRON YARD</button>
-          <button class="menu-link daily-link" data-page="daily">DAILY #${dailyNumber()}${todaysRecord() ? " ✓" : ""}</button>
-          <button class="menu-link" data-page="leaderboard">LEADERBOARDS</button>
-          <button class="menu-link" data-page="profile">PROFILE</button>
-          <button class="menu-link" data-page="how-to">HOW TO PLAY</button>
+          <button class="menu-link daily-link" data-page="daily">${t("DAILY")} #${dailyNumber()}${todaysRecord() ? " ✓" : ""}</button>
+          <button class="menu-link" data-page="leaderboard">${t("LEADERBOARDS")}</button>
+          <button class="menu-link" data-page="profile">${t("PROFILE")}</button>
+          <button class="menu-link" data-page="how-to">${t("HOW TO PLAY")}</button>
           ${installCta(installState(), iosHintShown)}
         </div>
       </nav>
-      <p class="title-hint">${hint("PRESS ENTER TO PLAY", "TAP PLAY", `PRESS ${glyph("a")} TO PLAY`)}</p>
+      <p class="title-hint">${hint(t("PRESS ENTER TO PLAY"), t("TAP PLAY"), t("PRESS {btn} TO PLAY", { btn: glyph("a") }))}</p>
     </section>
-    <footer class="title-foot"><span><b>${escapeHtml(profile.displayName)}</b> ${profile.title}</span><span><b>${stats.wins}</b>W <b>${stats.losses}</b>L</span><span>BEST <b>${stats.best ? `${stats.best} MS` : "--"}</b></span><span>STREAK <b>${profile.winStreak}</b></span></footer>
+    <footer class="title-foot"><span><b>${escapeHtml(profile.displayName)}</b> ${t(profile.title)}</span><span><b>${stats.wins}</b>W <b>${stats.losses}</b>L</span><span>${t("BEST")} <b>${stats.best ? `${stats.best} MS` : "--"}</b></span><span>${t("STREAK")} <b>${profile.winStreak}</b></span></footer>
   </main>`;
 }
 function profileView() {
@@ -291,7 +299,7 @@ function modeSelectView() {
   const record = profile.modes[mode];
   const difficulty = (value: AiDifficulty, label: string) => `<button class="seg" data-ai-difficulty="${value}" aria-pressed="${aiDifficulty === value}"${aiDifficulty === value ? " data-selected=\"true\"" : ""}>${label}</button>`;
   const list = modeInfo.map((item, index) => `<button class="mode-item${item.id === "arena-skirmish" ? " mode-item-yard" : ""}" data-mode="${item.id}" aria-pressed="${mode === item.id}"${mode === item.id ? " data-autofocus" : ""}><span class="mode-num">${String(index + 1).padStart(2, "0")}</span>${modeIcon(item.id)}<span class="mode-text"><span class="mode-name">${item.name}</span><span class="mode-tag">${item.tag}</span></span></button>`).join("");
-  return layout(`<section class="select-screen"><div class="select-head"><p class="eyebrow">PLAY VS ASH MERCER</p><h1>Choose your duel</h1></div>
+  return layout(`<section class="select-screen"><div class="select-head"><p class="eyebrow">${t("PLAY VS ASH MERCER")}</p><h1>${t("Choose your duel")}</h1></div>
     <div class="select-grid"><div class="mode-list">${list}</div>
     <aside class="mode-detail" aria-live="polite"><div class="detail-top">${modeIcon(info.id)}<div><p class="eyebrow">${mode === "arena-skirmish" ? "SEPARATE FPS MODE" : "SELECTED DUEL"}</p><h2>${info.name}</h2></div></div>
       <p class="detail-desc">${info.desc}</p>
@@ -326,7 +334,7 @@ function duelStage(options: { phase: string; outcome?: string; ghost?: boolean; 
   return `<section class="duel stage${options.ghost ? " ghost-duel" : ""}" data-phase="${options.phase}" data-result="${options.outcome ?? ""}"><div class="stage-art">${westernScene("duel")}</div><div class="stage-hud"><p class="eyebrow">${options.eyebrow}</p><h1 class="signal" data-len="${options.label.length > 8 ? "long" : "short"}">${options.label}</h1><p class="duel-prompt" aria-live="assertive">${options.prompt}</p>${options.extras ?? ""}</div></section><section class="dock duel-dock">${options.action}<div class="dock-row">${fullscreenButton()}</div></section>`;
 }
 function wordEntry(disabled = false, live = false) {
-  return `<form id="word-form" class="word-entry"><label for="word-input">TYPE THE CALL</label><div class="word-row"><input id="word-input" autocomplete="off" autocapitalize="characters" autocorrect="off" inputmode="text" spellcheck="false" enterkeyhint="send" placeholder="${round.mode === "word-duel" && round.phase === "waiting" ? "STEADY…" : "TYPE IT"}" ${disabled ? "disabled" : ""} aria-label="Type the ${live ? "shared " : ""}signal word and press Enter" /><button class="primary" type="submit" ${disabled ? "disabled" : ""}>SEND</button></div></form><div class="word-choices" aria-label="Pick the call">${wordChoiceButtons()}</div><p class="key-hint">${hint("TYPE THE WORD, PRESS ENTER", "TAP THE BOX, TYPE THE WORD, PRESS SEND", `PICK THE MATCHING CALL · WRONG PICK LOCKS YOU OUT 0.7 S`)}</p>`;
+  return `<form id="word-form" class="word-entry"><label for="word-input">TYPE THE CALL</label><div class="word-row"><input id="word-input" autocomplete="off" autocapitalize="off" autocorrect="off" inputmode="text" spellcheck="false" enterkeyhint="send" placeholder="${round.mode === "word-duel" && round.phase === "waiting" ? "STEADY…" : "TYPE IT"}" ${disabled ? "disabled" : ""} aria-label="Type the ${live ? "shared " : ""}signal word and press Enter" /><button class="primary" type="submit" ${disabled ? "disabled" : ""}>SEND</button></div></form><div class="word-choices" aria-label="Pick the call">${wordChoiceButtons()}</div><p class="key-hint">${hint("TYPE THE WORD, PRESS ENTER", "TAP THE BOX, TYPE THE WORD, PRESS SEND", `PICK THE MATCHING CALL · WRONG PICK LOCKS YOU OUT 0.7 S`)}</p>`;
 }
 function wordChoiceButtons() {
   const buttons: ("x" | "y" | "b")[] = ["x", "y", "b"];
@@ -358,7 +366,7 @@ function gameView() {
   const rival = ghostMode ? "GHOST" : "ASH";
   const label = phase === "waiting" ? "STEADY" : wordMode && phase === "word" ? word! : quickDrawMode && phase === "draw" ? "DRAW!" : result ? (result.outcome === "win" ? "YOU WIN" : result.outcome === "false-start" ? "TOO EARLY" : `${rival} WINS`) : ghostMode ? "BEAT YOUR GHOST" : wordMode ? "WORD DUEL" : "QUICK DRAW";
   const prompt = phase === "waiting" ? (wordMode ? "Watch for the call. Have the box ready." : "Hands off. Any shot before DRAW! loses.") : wordMode && phase === "word" ? "Type it exactly. Send it." : quickDrawMode && phase === "draw" ? "" : result ? ghostMode ? result.outcome === "win" ? `New record: ${result.reactionMs} ms. The Ghost just got faster.` : result.outcome === "false-start" ? "False start. Your Ghost never draws before the bell." : `Your Ghost held at ${ghostTarget} ms.` : result.message : ghostMode ? ghostRecord === null ? `No record yet. Beat the ${ghostStarterTargetMs} ms starter and it becomes your Ghost.` : `Your Ghost draws in ${ghostRecord} ms. Beat it.` : wordMode ? "When the call appears, type it and send it before Ash fires." : "Wait for the bell. Shoot once. Fastest hand wins.";
-  const extras = result ? `<p class="chip result-chip">YOU <b>${result.reactionMs ? `${result.reactionMs} MS` : result.outcome === "false-start" ? "EARLY" : "NO SHOT"}</b> · ${rival} <b>${result.opponentReactionMs} MS</b></p>` : ghostMode && phase === "menu" ? `<p class="chip">${ghostRecord === null ? "STARTER TARGET" : "YOUR BEST"} <b>${ghostTarget} MS</b></p>` : "";
+  const extras = result ? `<p class="chip result-chip">YOU <b>${result.reactionMs ? `${result.reactionMs} MS` : result.outcome === "false-start" ? "EARLY" : "NO SHOT"}</b> · ${rival} <b>${result.opponentNoShot ? "NO SHOT" : `${result.opponentReactionMs} MS`}</b></p>` : ghostMode && phase === "menu" ? `<p class="chip">${ghostRecord === null ? "STARTER TARGET" : "YOUR BEST"} <b>${ghostTarget} MS</b></p>` : "";
   const trigger = (text: string) => `<button id="shot-button" class="primary big trigger" data-autofocus>${text}</button>`;
   const action = phase === "menu" ? `${trigger("START DUEL")}<p class="key-hint">${hint("SPACE OR CLICK TO BEGIN", "TAP TO BEGIN", `${glyph("a")} TO BEGIN`)}</p>`
     : wordMode && (phase === "waiting" || phase === "word") ? wordEntry()
@@ -475,7 +483,7 @@ function resultPanel() {
   const fmt = (value: number | undefined) => value === undefined ? "--" : `${value}${timed ? " MS" : ""}`;
   const dailyBlock = dailyShare && !shared ? `<div class="daily-share-box"><pre class="share-preview">${escapeHtml(dailyShare)}</pre><button id="daily-share" class="primary">SHARE DAILY</button></div>` : "";
   const scoreShare = !shared && !dailyShare && outcome === "win" ? `<button id="score-share" class="outline">SHARE</button>` : "";
-  return `${dailyBlock}<section class="result-panel" data-outcome="${outcome}"><div class="result-head"><p class="eyebrow">${activeMode.replaceAll("-", " ").toUpperCase()}</p><h2>${announcement}</h2></div><div class="result-metrics"><span>YOU <b>${outcome === "false-start" && !shared ? "EARLY" : !shared && timed && mineScore === undefined ? "NO SHOT" : fmt(mineScore)}</b></span><span>RIVAL <b>${fmt(rivalScore)}</b></span><span>STREAK <b>${profile.winStreak}</b></span></div><div class="duel-actions">${next}${returnAction}${scoreShare}</div><p class="key-hint">${hint("ENTER OR SPACE · ESC TO CHANGE MODE", "", `${glyph("a")} ${series ? "NEXT" : "REMATCH"} · ${glyph("b")} CHANGE MODE`)}</p></section>`;
+  return `${dailyBlock}<section class="result-panel" data-outcome="${outcome}"><div class="result-head"><p class="eyebrow">${activeMode.replaceAll("-", " ").toUpperCase()}</p><h2>${announcement}</h2></div><div class="result-metrics"><span>YOU <b>${outcome === "false-start" && !shared ? "EARLY" : !shared && timed && mineScore === undefined ? "NO SHOT" : fmt(mineScore)}</b></span><span>RIVAL <b>${!shared && result?.opponentNoShot ? "NO SHOT" : fmt(rivalScore)}</b></span><span>${t("STREAK")} <b>${profile.winStreak}</b></span></div><div class="duel-actions">${next}${returnAction}${scoreShare}</div><p class="key-hint">${hint("ENTER OR SPACE · ESC TO CHANGE MODE", "", `${glyph("a")} ${series ? "NEXT" : "REMATCH"} · ${glyph("b")} CHANGE MODE`)}</p></section>`;
 }
 let lastRenderedPage: Page | undefined;
 function render() {
@@ -515,6 +523,7 @@ function render() {
   root.querySelectorAll<HTMLElement>("[data-page]").forEach(button => button.addEventListener("click", () => nav(button.dataset.page as Page)));
   root.querySelectorAll<HTMLElement>("[data-mode]").forEach(button => button.addEventListener("click", () => { mode = button.dataset.mode as GameMode; render(); }));
   root.querySelector("#sound-toggle")?.addEventListener("click", () => { toggleMuted(); render(); });
+  root.querySelectorAll("#music-toggle").forEach(b => b.addEventListener("click", () => { toggleMusic(); render(); }));
   root.querySelectorAll<HTMLButtonElement>("[data-rps-choice]").forEach(button => button.addEventListener("click", () => chooseRps(button.dataset.rpsChoice as RpsChoice)));
   root.querySelectorAll<HTMLElement>("[data-ai-difficulty]").forEach(button => button.addEventListener("click", () => { aiDifficulty = button.dataset.aiDifficulty as AiDifficulty; render(); }));
   root.querySelector("#start-ai-duel")?.addEventListener("click", () => nav("game"));
@@ -590,13 +599,15 @@ function setupTrailCanvas(canvas: HTMLCanvasElement) {
     const bounds = canvas.getBoundingClientRect();
     return { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) };
   };
-  const begin = (point: TrailPoint) => { if (disabled) return; traceNotice = ""; tracePoints = [point]; traceDrawing = true; redraw(); };
-  const move = (point: TrailPoint) => { if (!traceDrawing || disabled) return; tracePoints.push(point); redraw(); };
+  const begin = (point: TrailPoint) => { if (disabled) return; if (Math.hypot((point.x - trail[0]!.x) * canvas.clientWidth, (point.y - trail[0]!.y) * canvas.clientHeight) > 44) { traceNotice = "Start on the START marker at the left, then ride the trail."; multiplayerNotice = traceNotice; const note = root.querySelector<HTMLElement>(".trace-game .game-prompt, .trace-heading p"); if (note) note.textContent = traceNotice; return; } traceStartedAt = performance.now(); traceTeleported = false; traceNotice = ""; tracePoints = [point]; traceDrawing = true; redraw(); };
+  const move = (point: TrailPoint) => { if (!traceDrawing || disabled) return; const last = tracePoints[tracePoints.length - 1]; if (last && Math.hypot(point.x - last.x, point.y - last.y) > 0.3) traceTeleported = true; tracePoints.push(point); redraw(); };
   const complete = () => {
     if (!traceDrawing || disabled) return;
     traceDrawing = false;
     // A tap or a press that never moved is not an attempt; just reset quietly.
     if (tracePoints.length < 3) { tracePoints = []; redraw(); return; }
+    const tooFast = traceTooFast(tracePoints, performance.now() - traceStartedAt);
+    if (traceTeleported || tooFast) { traceNotice = traceTeleported ? "The trace jumped — keep your finger or mouse on the trail the whole way." : "Too fast to be a hand on the trail. Ride it, don't fling it."; multiplayerNotice = traceNotice; tracePoints = []; render(); return; }
     const result = scoreTrail(tracePoints, trail);
     if (!isValidTrailScore(result)) { traceNotice = result.progress < 100 ? `So close — you stopped at ${result.progress}% of the trail. Ride it all the way onto the flag, then let go.` : `Too wild — ${result.accuracy}% accuracy. Stay within the dusty band (55% or better) and try again.`; multiplayerNotice = traceNotice; tracePoints = []; sfx("thud"); if (page === "game") render(); return; }
     sfx("whoosh");
@@ -908,8 +919,10 @@ async function sendMultiplayerAction(falseStartAction = false) {
   render();
   try {
     const signal = multiplayerSignal?.roundId === shared.id ? multiplayerSignal : undefined;
-    const falseStart = falseStartAction || !signal;
-    const reactionMs = falseStart ? 0 : Math.max(0, Math.round(performance.now() - signal!.at));
+    const rawMs = signal ? Math.max(0, Math.round(performance.now() - signal.at)) : 0;
+    // Same anticipation floor as offline: a reaction under 100 ms is a guess, scored as a false start.
+    const falseStart = falseStartAction || !signal || ((shared.gameMode ?? room.mode) !== "word-duel" && rawMs < anticipationFloorMs);
+    const reactionMs = falseStart ? 0 : rawMs;
     if (!falseStart) gunshotJuice(root);
     multiplayer.sendLiveAction({ roundId: shared.id, reactionMs, falseStart });
     const nextRoom = await multiplayer.submitRoundAction(shared.id, reactionMs, falseStart);
@@ -949,6 +962,7 @@ async function submitTrailScore(result: { score: number; progress: number; accur
 }
 
 function shootBottle(id: number) {
+  if (!bottleShotReady()) return;
   const live = multiplayerRoom?.status === "playing";
   const seed = live ? multiplayerRoom!.roundState.round!.targetSeed! : round.mode === "bottle-shot" ? round.targetSeed : 0;
   const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt! : 0;
@@ -959,7 +973,7 @@ function shootBottle(id: number) {
   const target = createBottleSchedule(seed)[id];
   if (!target) return;
   bottleHitIds.add(id);
-  bottleScoreTotal += bottleScore(target.kind);
+  bottleScoreTotal += target.kind === "red" ? redBottlePenalty : bottleScore(target.kind);
   if (live) multiplayer.sendLiveAction({ roundId: multiplayerRoom!.roundState.round!.id, reactionMs: 0, falseStart: false, payload: { score: bottleScoreTotal } });
   playSound(target.kind === "red" ? "negative" : "bottle");
   if (!live && round.mode === "bottle-shot") round = { ...round, playerScore: bottleScoreTotal };
@@ -967,6 +981,7 @@ function shootBottle(id: number) {
 }
 
 function shootBottleMiss() {
+  if (!bottleShotReady()) return;
   const live = multiplayerRoom?.status === "playing";
   const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt! : 0;
   const endAt = live ? Date.parse(multiplayerRoom!.roundState.round!.endAt!) : round.mode === "bottle-shot" ? round.endAt! : 0;
@@ -1009,7 +1024,7 @@ function beginRound() {
     round = { number: round.number + 1, mode: "rock-paper-scissors", phase: "choosing", decisionEndsAt };
     const refresh = () => {
       if (round.mode !== "rock-paper-scissors" || round.phase !== "choosing") return;
-      if (Date.now() >= decisionEndsAt) { chooseRps("rock"); return; }
+      if (Date.now() >= decisionEndsAt) { chooseRps("rock", true); return; }
       render(); drawTimer = window.setTimeout(refresh, 250);
     };
     render(); drawTimer = window.setTimeout(refresh, 250); return;
@@ -1042,8 +1057,9 @@ function beginRound() {
       ? { number: round.number + 1, mode: "ghost-challenge", phase: "waiting", opponentReactionMs: timing.opponentReactionMs }
     : { number: round.number + 1, mode: "original-quick-draw", phase: "waiting", opponentReactionMs: timing.opponentReactionMs };
   render();
+  scheduleFakeOuts(round.number, timing.waitMs);
   drawTimer = window.setTimeout(() => {
-    if (round.mode === "word-duel") { round = { ...round, phase: "word", word: randomDuelWord() }; wordChoices = shuffledWords(); }
+    if (round.mode === "word-duel") { const word = randomDuelWord(); round = { ...round, phase: "word", word, opponentReactionMs: wordDuelAshMs(aiDifficulty, word) }; wordChoices = shuffledWords(); }
     else if (round.mode === "original-quick-draw" || round.mode === "ghost-challenge") round = { ...round, phase: "draw" };
     // Keep the already-focused word box (and phone keyboard) alive instead of re-rendering it.
     if (round.mode === "word-duel" && root.querySelector("#word-input")) patchWordSignal(round.word!);
@@ -1053,7 +1069,8 @@ function beginRound() {
     if (round.mode === "word-duel") round = { ...round, wordAt: signalAt };
     else if (round.mode === "original-quick-draw" || round.mode === "ghost-challenge") round = { ...round, drawAt: signalAt };
     sfx("bell");
-    opponentTimer = window.setTimeout(() => { sfx("far-shot"); shake(root, 7); flash("#ff6a3a"); const { reactionMs: _unused, ...late } = resolveShot(round.opponentReactionMs!, round.opponentReactionMs!); void _unused; finish({ ...late, message: "Ash fired first. You never cleared leather." }); }, round.opponentReactionMs);
+    duelShotMs = undefined; rivalShotFired = false; wordTainted = false; wordPrevLength = 0;
+    opponentTimer = window.setTimeout(rivalFires, round.opponentReactionMs);
   }, timing.waitMs);
 }
 function startSeriesRound() {
@@ -1088,7 +1105,9 @@ async function rematchMultiplayerSeries() {
     await startMultiplayerRound();
   } catch (error) { multiplayerNotice = error instanceof Error ? error.message : "Unable to reset the series."; render(); }
 }
-function chooseRps(choice: RpsChoice) {
+function chooseRps(choice: RpsChoice, timedOut = false) {
+  // Choices lock when the clock runs out; only the automatic timeout pick lands after that.
+  if (!timedOut && multiplayerRoom?.status !== "playing" && round.mode === "rock-paper-scissors" && round.decisionEndsAt && Date.now() >= round.decisionEndsAt) return;
   playSound("click");
   if (multiplayerRoom?.status === "playing") { void sendRpsChoice(choice); return; }
   if (round.mode !== "rock-paper-scissors" || round.phase !== "choosing") return;
@@ -1145,21 +1164,118 @@ function takeAction(allowFalseStart = false) {
   }
   if (round.phase === "menu" || round.phase === "result") mode === "showdown-series" ? startSeriesRound() : beginRound();
   else if (round.phase === "waiting" && allowFalseStart) { sfx("gunshot"); shake(root, 5); finish(falseStart(round.opponentReactionMs!)); }
-  else if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && round.phase === "draw") { gunshotJuice(root); finish(resolveShot(Math.round(performance.now() - round.drawAt!), round.opponentReactionMs!)); }
+  else if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && round.phase === "draw" && duelShotMs === undefined) { if (lastFreshPressAt < round.drawAt!) return; /* held through DRAW! or synthetic: needs a fresh press */ gunshotJuice(root); playerShot(Math.round(performance.now() - round.drawAt!)); }
 }
 function submitWord() {
+  if (wordTainted) { rejectTaintedWord(); return; }
   if (multiplayerRoom?.status === "playing") {
     const input = root.querySelector<HTMLInputElement>("#word-input");
     if (input?.value.trim().toUpperCase() === multiplayerRoom.roundState.round?.word) void sendMultiplayerAction();
     else input?.focus();
     return;
   }
-  if (round.mode !== "word-duel" || round.phase !== "word") return;
+  if (round.mode !== "word-duel" || round.phase !== "word" || duelShotMs !== undefined) return;
   const input = root.querySelector<HTMLInputElement>("#word-input");
   if (!input || input.value.trim().toUpperCase() !== round.word) { input?.classList.remove("wrong"); void input?.offsetWidth; input?.classList.add("wrong"); input?.focus(); return; }
   gunshotJuice(root);
-  finish(resolveShot(Math.round(performance.now() - round.wordAt!), round.opponentReactionMs!));
+  playerShot(Math.round(performance.now() - round.wordAt!));
 }
+// --- Grace window: the round does not stop the instant one side fires; the other side gets a short
+// window to fire too so both times are recorded and shown. First shot still wins; false starts still lose.
+const shotGraceMs = 500;
+const wordGraceMs = 900;
+let duelShotMs: number | undefined;
+let rivalShotFired = false;
+const graceMs = () => round.mode === "word-duel" ? wordGraceMs : shotGraceMs;
+const rivalName = () => round.mode === "ghost-challenge" ? "Your Ghost" : "Ash";
+function gracePrompt(text: string) { const prompt = root.querySelector<HTMLElement>(".stage .duel-prompt"); if (prompt) prompt.textContent = text; }
+function rivalFires() {
+  if (!(round.phase === "draw" || round.phase === "word")) return;
+  sfx("far-shot"); shake(root, 7); flash("#ff6a3a");
+  rivalShotFired = true;
+  if (duelShotMs !== undefined) { finish(resolveShot(duelShotMs, round.opponentReactionMs!)); return; }
+  gracePrompt(`${rivalName()} fired at ${round.opponentReactionMs} ms! ${round.mode === "word-duel" ? "Finish the word" : "Shoot back"} — your time still counts.`);
+  window.clearTimeout(opponentTimer);
+  opponentTimer = window.setTimeout(() => finish({ outcome: "loss", opponentReactionMs: round.opponentReactionMs!, message: round.mode === "word-duel" ? `${rivalName()} called it first. You never got the word out.` : `${rivalName()} fired first. You never cleared leather.` }), graceMs());
+}
+function playerShot(ms: number) {
+  if (duelShotMs !== undefined) return;
+  duelShotMs = ms;
+  const rivalMs = round.opponentReactionMs!;
+  if (ms < anticipationFloorMs && round.mode !== "word-duel") { window.clearTimeout(opponentTimer); finish({ ...falseStart(rivalMs), message: `Anticipated — ${ms} ms is faster than a human can react. Counts as a false start.` }); return; }
+  if (rivalShotFired || ms >= rivalMs) { window.clearTimeout(opponentTimer); finish(resolveShot(ms, rivalMs)); return; }
+  gracePrompt(`You fired at ${ms} ms. Watching ${rivalName() === "Ash" ? "Ash" : "your Ghost"}…`);
+  if (rivalMs - ms <= graceMs()) return; // rivalFires() lands inside the window and settles the round.
+  window.clearTimeout(opponentTimer);
+  opponentTimer = window.setTimeout(() => finish({ ...resolveShot(ms, rivalMs), opponentNoShot: round.mode !== "ghost-challenge" }), graceMs());
+}
+/** Ash's Word Duel time: read/react, then type the word plus Enter at a per-key pace. */
+function wordDuelAshMs(difficulty: AiDifficulty, word: string) {
+  const keys = word.length + 1;
+  const pace = { easy: [700, 950, 300, 380], normal: [450, 650, 210, 260], hard: [300, 420, 150, 185] }[difficulty];
+  return randomBetween(pace[0]!, pace[1]!) + keys * randomBetween(pace[2]!, pace[3]!);
+}
+// --- Anti-cheese (fair to honest play): fresh presses only, an anticipation floor, fake-out cues,
+// typed-not-pasted words, a bottle trigger cooldown and human-speed trail traces.
+const anticipationFloorMs = 100;
+const bottleCooldownMs = 120;
+const redBottlePenalty = -15;
+let lastFreshPressAt = -Infinity;
+let lastBottleShotAt = -Infinity;
+let wordTainted = false;
+let wordPrevLength = 0;
+let traceStartedAt = 0;
+let traceTeleported = false;
+// Key auto-repeat and a key/button held through the signal never count as a new press.
+window.addEventListener("keydown", event => { if (!event.repeat) lastFreshPressAt = performance.now(); }, { capture: true });
+window.addEventListener("pointerdown", event => { if (event.isPrimary) lastFreshPressAt = performance.now(); }, { capture: true });
+function bottleShotReady() { const now = performance.now(); if (now - lastBottleShotAt < bottleCooldownMs) return false; lastBottleShotAt = now; return true; }
+function traceTooFast(points: TrailPoint[], durationMs: number) {
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  return durationMs < 250 || length / (durationMs / 1000) > 8; // trail widths per second
+}
+function scheduleFakeOuts(roundNumber: number, waitMs: number) {
+  if (round.mode !== "original-quick-draw" && round.mode !== "ghost-challenge") return;
+  const cues = [["crow", "CAW!", "A crow caws. Not the bell."], ["tumbleweed", "…", "A tumbleweed rolls by. Hold."], ["door", "CREAK", "A saloon door creaks. Steady."]] as const;
+  const count = Math.min(2, Math.floor(Math.random() * 3)); // 0–2 per round, so there is no rhythm to learn
+  for (let i = 0; i < count; i++) {
+    const at = randomBetween(600, Math.max(700, waitMs - 500));
+    const [kind, label, text] = cues[Math.min(cues.length - 1, Math.floor(Math.random() * cues.length))]!;
+    window.setTimeout(() => {
+      if (round.number !== roundNumber || round.phase !== "waiting") return;
+      const hud = root.querySelector<HTMLElement>(".stage .stage-hud"); if (!hud) return;
+      hud.querySelector(".fakeout")?.remove();
+      hud.insertAdjacentHTML("beforeend", `<p class="fakeout" data-cue="${kind}" aria-hidden="true">${label}</p>`);
+      gracePrompt(text); sfx("tick");
+      window.setTimeout(() => hud.querySelector(".fakeout")?.remove(), 900);
+    }, at);
+  }
+}
+const wordSignalLive = () => multiplayerRoom?.status === "playing" ? multiplayerSignal?.roundId === multiplayerRoom.roundState.round?.id : round.mode === "word-duel" && round.phase === "word";
+const isWordInput = (target: EventTarget | null): target is HTMLInputElement => target instanceof HTMLInputElement && target.id === "word-input";
+function rejectTaintedWord() {
+  const input = root.querySelector<HTMLInputElement>("#word-input");
+  wordTainted = false; wordPrevLength = 0;
+  if (input) { input.value = ""; input.classList.remove("wrong"); void input.offsetWidth; input.classList.add("wrong"); input.focus(); }
+  gracePrompt("Type it letter by letter — pasted or auto-filled text doesn't count.");
+}
+// Paste, drop and autocorrect replacements are blocked; typing before the word shows is ignored.
+document.addEventListener("beforeinput", event => {
+  if (!isWordInput(event.target)) return;
+  if (!wordSignalLive()) { event.preventDefault(); return; }
+  if (/^insertFrom(Paste|Drop|Yank)|^insertReplacementText/.test(event.inputType)) { event.preventDefault(); wordTainted = true; }
+}, { capture: true });
+for (const type of ["paste", "drop"]) document.addEventListener(type, event => { if (isWordInput(event.target)) { event.preventDefault(); wordTainted = true; } }, { capture: true });
+// More than one new character in a single input event is a paste/autofill/IME commit, not typing.
+document.addEventListener("input", event => {
+  if (!isWordInput(event.target)) return;
+  const input = event.target;
+  if (!wordSignalLive()) { input.value = ""; wordPrevLength = 0; return; }
+  if (input.value.length - wordPrevLength > 1) wordTainted = true;
+  if (!input.value) wordTainted = false; // clearing the box gives an honest retry
+  wordPrevLength = input.value.length;
+}, { capture: true });
 function finish(result: DuelResult) {
   clearTimers();
   recordResult(round.mode, result.outcome === "win" ? "win" : "loss", result.outcome === "win" ? result.reactionMs : undefined);
@@ -1348,7 +1464,7 @@ function ensureCrosshair(range: HTMLElement) {
 }
 
 onPad((button: PadButton) => {
-  setInput("pad");
+  setInput("pad"); lastFreshPressAt = performance.now();
   const kind = activeKind();
   const fire = button === "a" || button === "rt";
   if (kind === "draw" && fire) { takeAction(true); return; }
@@ -1577,5 +1693,9 @@ window.addEventListener("hashchange", () => {
   if ((target === "profile" || target === "leaderboard" || target === "daily" || target === "stats") && page !== target && multiplayerRoom?.status !== "playing") nav(target);
 });
 render();
+mountSiteExtras(root);
+initSiteSettings(root, () => { if (!(page === "game" && mode === "arena-skirmish")) render(); });
 // invite links (?iy=ABCD) go straight into Iron Yard, where the lobby picks the code up
 if (/^[A-Za-z]{4}$/.test(new URLSearchParams(location.search).get("iy") ?? "")) { mode = "arena-skirmish"; nav("game"); }
+// friends, parties, brackets, spectating and public profiles (src/social)
+mountSocial({ state: () => ({ page, mode, room: multiplayerRoom?.status === "playing" ? multiplayerRoom.code : null }), joinDuel: code => { nav("multiplayer"); const input = root.querySelector<HTMLInputElement>("#room-code"); if (input) { input.value = code; void joinRoom(); } }, hostDuel: async () => { if (multiplayerRoom) return multiplayerRoom.code; nav("multiplayer"); await createRoom(); return multiplayerRoom ? (multiplayerRoom as Room).code : null; } });
