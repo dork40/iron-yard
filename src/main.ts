@@ -493,7 +493,7 @@ function render() {
   lastRenderedPage = page;
   const wordValue = root.querySelector<HTMLInputElement>("#word-input")?.value;
   root.innerHTML = page === "home" ? homeView() : page === "mode-select" ? modeSelectView() : page === "game" ? gameView() : page === "multiplayer" ? multiplayerView() : page === "profile" ? profileView() : page === "leaderboard" ? layout(leaderboardBody(boardState())) : page === "daily" ? dailyView() : page === "stats" ? layout(statsBody(siteStats)) : howToView();
-  if (page === "multiplayer") root.querySelector(".authority-note")?.insertAdjacentHTML("afterend", `<section class="private-room arena-card"><p class="eyebrow">IRON YARD</p><h2>FPS 1V1 & QUICK GAME</h2><p>${import.meta.env.VITE_ARENA_SERVER_URL ? "Choose a map for a private room or search for the next available FPS rival." : "Iron Yard needs the separately deployed WebSocket server before private 1v1 rooms can connect."}</p><button id="enter-arena-multiplayer" class="primary">OPEN IRON YARD</button></section>`);
+  if (page === "multiplayer") root.querySelector(".authority-note")?.insertAdjacentHTML("afterend", `<section class="private-room arena-card"><p class="eyebrow">IRON YARD</p><h2>5V5 ROOMS WITH FRIENDS</h2><p>${import.meta.env.VITE_ARENA_SERVER_URL ? "Make a room, share the code or invite link, and play bomb defusal or deathmatch with friends. Bots fill the empty slots." : "Iron Yard needs the separately deployed WebSocket server before private 1v1 rooms can connect."}</p><button id="enter-arena-multiplayer" class="primary">OPEN IRON YARD</button></section>`);
   if (page === "game" && (mode === "showdown-series" || multiplayerRoom?.mode === "showdown-series")) {
     const shared = multiplayerRoom?.roundState.round;
     const hostView = multiplayerRoom?.hostId === multiplayerUserId;
@@ -866,10 +866,12 @@ function syncMultiplayerRound(shared: MultiplayerRound) {
     const current = multiplayerRoom?.roundState.round;
     if (!current || current.id !== shared.id || current.winner) return;
     // Render the local signal first; only then start this browser's reaction clock.
-    multiplayerSignal = { roundId: shared.id, at: 0 };
+    // The clock gets a real start time before anything else runs, so a press can never be measured from 0
+    // (that showed page-uptime "reactions" like 95625 ms); it's re-stamped right after the signal is drawn.
+    const signal = { roundId: shared.id, at: performance.now() }; multiplayerSignal = signal;
     if ((current.gameMode ?? multiplayerRoom?.mode) === "word-duel") wordChoices = shuffledWords();
     render();
-    multiplayerSignal.at = performance.now();
+    signal.at = performance.now();
     playSound("signal");
   };
   // Convert the synchronized wall-clock target to this document's monotonic clock once.
@@ -919,7 +921,7 @@ async function sendMultiplayerAction(falseStartAction = false) {
   render();
   try {
     const signal = multiplayerSignal?.roundId === shared.id ? multiplayerSignal : undefined;
-    const rawMs = signal ? Math.max(0, Math.round(performance.now() - signal.at)) : 0;
+    const rawMs = signal && signal.at > 0 ? Math.max(0, Math.round(performance.now() - signal.at)) : 0;
     // Same anticipation floor as offline: a reaction under 100 ms is a guess, scored as a false start.
     const falseStart = falseStartAction || !signal || ((shared.gameMode ?? room.mode) !== "word-duel" && rawMs < anticipationFloorMs);
     const reactionMs = falseStart ? 0 : rawMs;
