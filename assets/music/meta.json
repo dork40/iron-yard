@@ -1,0 +1,27 @@
+{
+ "title": {
+  "bpm": 84,
+  "bars": 16,
+  "loopSeconds": 45.714286
+ },
+ "duel": {
+  "bpm": 72,
+  "bars": 8,
+  "loopSeconds": 26.666667
+ },
+ "menu": {
+  "bpm": 64,
+  "bars": 16,
+  "loopSeconds": 60.0
+ },
+ "victory": {
+  "bpm": 96,
+  "bars": 0,
+  "loopSeconds": null
+ },
+ "defeat": {
+  "bpm": 60,
+  "bars": 0,
+  "loopSeconds": null
+ }
+}

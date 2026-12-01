@@ -1,0 +1,17 @@
+/* #admin dashboard */
+.adm-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; margin-bottom:16px; }
+.adm-chart { margin:0; padding:14px 16px; border:1px solid var(--hair); border-radius:var(--radius); background:rgba(23,17,13,.75); }
+.adm-chart figcaption { color:var(--brass); font:700 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; margin-bottom:8px; }
+.adm-chart figcaption b { color:var(--bone); font-size:16px; margin-left:6px; }
+.adm-chart svg { width:100%; height:140px; display:block; fill:var(--ember); }
+.adm-axis { display:flex; justify-content:space-between; color:var(--bone-faint); font:10px var(--mono); }
+.adm-modes { display:flex; flex-wrap:wrap; gap:8px; margin:0; } .adm-modes span { padding:4px 10px; border:1px solid var(--hair); font:12px var(--mono); } .adm-modes b { color:var(--brass); }
+.adm-scroll { overflow-x:auto; }
+.adm-table { width:100%; border-collapse:collapse; font-size:13px; }
+.adm-table th, .adm-table td { padding:6px 8px; border-bottom:1px solid var(--hair); text-align:left; white-space:nowrap; }
+.adm-table th { color:var(--bone-dim); font:700 10px var(--mono); letter-spacing:.12em; text-transform:uppercase; }
+.adm-table tr.banned td { color:var(--bone-faint); text-decoration:line-through; } .adm-table i { color:var(--blood); font-style:normal; font-size:10px; }
+.adm-err { padding:8px 0; border-bottom:1px solid var(--hair); } .adm-err summary { cursor:pointer; } .adm-err summary span { color:var(--bone-dim); font:11px var(--mono); }
+.adm-err pre { overflow-x:auto; padding:8px; background:#0b0806; color:var(--bone-dim); font:11px/1.4 var(--mono); white-space:pre-wrap; }
+.adm-denied { text-align:center; padding:40px 0; } .adm-denied a { display:inline-flex; align-items:center; text-decoration:none; margin-top:12px; }
+.adm-status { min-height:1.5em; color:var(--brass); font:12px var(--mono); }

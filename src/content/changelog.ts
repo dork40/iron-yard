@@ -1,0 +1,54 @@
+// Patch notes shown on #news and in the once-per-version "What's new" card.
+// Newest first. Keep entries plain: what changed for players.
+export type ChangelogEntry = { version: string; date: string; title: string; sections: { heading: string; items: string[] }[] };
+
+export const changelog: ChangelogEntry[] = [
+  {
+    version: "6.1.0",
+    date: "2026-11-30",
+    title: "Iron Yard, accounts and leaderboards",
+    sections: [
+      { heading: "Iron Yard", items: [
+        "Rebuilt as a 5v5 bomb defusal shooter: buy menu and round economy, nav-mesh bots, gamepad and touch controls.",
+        "Sandstone map: tighter corridors, raised long and pit, smaller sites, warm desert lighting.",
+        "New modes: Deathmatch, Arms Race and an Aim Trainer on its own range map.",
+        "Online rooms: server-run 2v2 / 5v5 bomb and team deathmatch with bot fill, invite links that open straight into the lobby.",
+        "Damage model with range falloff and armor, teammate name tags, raw mouse input, landing slowdown and jump stamina.",
+        "Weapon finishes earned from free crates (one every 3 matches, one per win), killcam and round replay.",
+      ] },
+      { heading: "Site", items: [
+        "Optional accounts with cloud save; your guest record merges in when you sign in.",
+        "Leaderboards (weekly and all-time), a Daily Challenge with a shareable result, and Iron Yard ranked rating.",
+        "Install as an app and play offline; Iron Yard now loads only when you open it.",
+        "Privacy-friendly visit counts: no cookies, no IP addresses.",
+        "This patch notes page and a What's new card once per version; anonymous crash reports (no personal data) so bugs get fixed faster.",
+      ] },
+      { heading: "Fixes", items: [
+        "Space no longer double-triggers a rematch; rematch is debounced.",
+        "Clearer Trail Trace message for an invalid attempt; 'no shot' readout when Ash fires first.",
+        "Phone layout no longer overflows during the screen shake.",
+      ] },
+    ],
+  },
+  {
+    version: "6.0.0",
+    date: "2026-11-28",
+    title: "A new title screen and redesigned duels",
+    sections: [
+      { heading: "Look and feel", items: [
+        "New title screen with a hand-drawn SVG sunset street, duelists, windmill and tumbleweed.",
+        "Muzzle flashes, shattering bottles, screen shake and on-screen control hints.",
+      ] },
+      { heading: "Duels", items: [
+        "Redesigned modes: Quick Draw, Beat Your Ghost, Word Duel, Trail Trace, Bottle Shot, Rock Paper Scissors and Showdown Series.",
+        "Online duels with room codes.",
+      ] },
+      { heading: "Controls", items: [
+        "Touch support for phones and tablets.",
+        "Controller support (Gamepad API) with button glyphs, menu navigation and rumble.",
+      ] },
+    ],
+  },
+];
+
+export const latestVersion = changelog[0]!.version;

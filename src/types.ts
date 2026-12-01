@@ -79,7 +79,7 @@ export type RpsChoice = "rock" | "paper" | "scissors";
 export interface RpsRound extends BaseRound { mode: "rock-paper-scissors"; phase: RpsPhase; decisionEndsAt?: number; playerChoice?: RpsChoice; opponentChoice?: RpsChoice; }
 export interface ArenaRound extends BaseRound { mode: "arena-skirmish"; phase: ArenaPhase; }
 export type Round = WordDuelRound | OriginalQuickDrawRound | GhostChallengeRound | TrailTraceRound | BottleShotRound | RpsRound | ArenaRound;
-export interface DuelResult { outcome: DuelOutcome; reactionMs?: number; opponentReactionMs: number; message: string; }
+export interface DuelResult { outcome: DuelOutcome; reactionMs?: number; opponentReactionMs: number; message: string; /** Rival did not fire inside the grace window after the player's shot. */ opponentNoShot?: boolean; }
 export interface GameSettings { minWaitMs: number; maxWaitMs: number; minOpponentReactionMs: number; maxOpponentReactionMs: number; }
 export type DuelWord = "SHOOT" | "DRAW" | "POW";
 

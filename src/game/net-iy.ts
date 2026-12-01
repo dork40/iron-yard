@@ -117,8 +117,9 @@ export class NetIy {
     const giveUp = window.setTimeout(() => { if (ws.readyState !== WebSocket.OPEN) ws.close(); }, 8000);
     ws.onopen = () => { clearTimeout(giveUp); this.status = "online"; this.attempts = 0; this.hello(); if (this.wantJoin) { this.send({ t: "join", code: this.wantJoin }); this.wantJoin = undefined; } this.render(); };
     ws.onmessage = e => { try { this.onMessage(JSON.parse(String(e.data)) as ServerMsg); } catch { /* ignore malformed */ } };
-    ws.onclose = () => {
+    ws.onclose = ev => {
       clearTimeout(giveUp); if (this.ws !== ws) return; this.ws = undefined;
+      if (ev.code === 1008) { this.error = "This copy of the game isn't allowed on the game server. Play at gobbagoosh.com."; this.status = "offline"; this.room = undefined; this.render(); return; }
       const wasPlaying = this.active; this.room = undefined;
       if (wasPlaying) { this.active = false; this.ctx.quit(); this.error = "Connection to the server was lost."; this.panel.hidden = false; }
       this.status = "offline";
@@ -126,7 +127,7 @@ export class NetIy {
       this.render();
     };
   }
-  send(m: ClientMsg) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
+  send(m: ClientMsg) { if (this.ws?.readyState === WebSocket.OPEN) { this.ws.send(JSON.stringify(m)); return; } if (m.t === "create" || m.t === "join") { this.error = "Still connecting to the server, try again in a moment."; this.render(); this.connect(); } }
   leave() { if (this.active) { this.active = false; this.send({ t: "leave" }); this.room = undefined; } }
 
   private onMessage(m: ServerMsg) {

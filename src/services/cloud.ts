@@ -155,6 +155,8 @@ export async function saveCloudProfile(displayName: string, avatarColor: string)
 const lastSubmit = new Map<string, number>();
 export async function submitScore(mode: BoardMode, value: number) {
   if (!supabase || !cloud.user() || missingTables || !Number.isFinite(value)) return;
+  // Client-side plausibility (the DB re-checks): no sub-human reaction times on the boards.
+  if ((mode === "quick-draw" || mode === "ghost") && value < 100) return;
   const key = mode, now = Date.now();
   if ((lastSubmit.get(key) ?? 0) > now - 10_000) return; // the server enforces the same 10 s window
   lastSubmit.set(key, now);
