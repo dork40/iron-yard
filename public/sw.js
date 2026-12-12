@@ -1,7 +1,7 @@
 // High Noon Showdown service worker: precaches the app shell and every built chunk (listed in
 // /precache-manifest.json) so duels vs Ash and Iron Yard vs bots work offline. Large 3D assets
 // (models, textures, characters) are cached on first use.
-const shell = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/og-image.png"];
+const shell = ["/games/", "/games/index.html", "/manifest.webmanifest", "/icon.svg", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/og-image.png"];
 const runtimeCache = "hn-runtime-v1";
 
 async function manifest() {
@@ -27,9 +27,11 @@ self.addEventListener("activate", event => event.waitUntil((async () => {
 self.addEventListener("fetch", event => {
   const request = event.request, url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== location.origin || url.pathname === "/precache-manifest.json") return;
+  // The home page is the gobbagoosh.com project site now; only the game lives under /games/.
+  if (request.mode === "navigate" && !url.pathname.startsWith("/games")) return;
   if (request.mode === "navigate") {
     // Network first so deploys show up; fall back to the cached shell offline.
-    event.respondWith(fetch(request).catch(async () => (await caches.match("/index.html")) ?? (await caches.match("/")) ?? Response.error()));
+    event.respondWith(fetch(request).catch(async () => (await caches.match("/games/index.html")) ?? (await caches.match("/games/")) ?? Response.error()));
     return;
   }
   event.respondWith((async () => {

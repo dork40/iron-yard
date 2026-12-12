@@ -1,0 +1,252 @@
+// gobbagoosh.com — project index. Plain JS, no build step.
+
+const P = [
+  {
+    id: 'wire', cat: 'software', repo: 'dork40/hyprland-rice', year: 2026,
+    name: 'wire', sub: 'Hyprland desktop',
+    line: 'A complete Hyprland desktop in one command. Black, glassy, minimal, four looks on one key.',
+    tags: ['Hyprland', 'Shell', 'Python'],
+    shots: ['rice-noir', 'rice-liquid', 'rice-aurora', 'rice-wardrobe', 'rice-mono'],
+    body: `<p>Bar, launcher, lock screen, notifications, wallpapers and a styles switcher, all themed together. Pick Noir, Liquid Glass, Aurora or Mono and everything changes at once.</p>
+<p>The installer is tested on clean Arch, Fedora, Ubuntu and Bazzite VMs. There's also a <a href="https://github.com/dork40/hyprland-rice-noai">no-AI edition</a> without the assistant keys.</p>`,
+    links: [['GitHub', 'https://github.com/dork40/hyprland-rice']],
+  },
+  {
+    id: 'rc', cat: 'software', repo: 'dork40/hermes-rc', year: 2026,
+    name: 'Hermes RC', sub: 'with the Tether app',
+    line: 'Type /rc on the PC, scan the code, and your Hermes Agent session is live on your phone.',
+    tags: ['Hermes plugin', 'Python', 'Kotlin'],
+    badge: 'In the official Hermes plugin catalog',
+    term: ['you@pc ~ $ hermes', '› /rc', '  Scan this with Tether to continue on your phone.', '  ▄▄▄▄▄▄▄ ▄ ▄▄ ▄▄▄▄▄▄▄', '  █ ▄▄▄ █ ▀█▄█ █ ▄▄▄ █', '  █ ███ █ ▄▀ ▀ █ ███ █', '  paired with Pixel · session live'],
+    body: `<p>Replies stream in as they're written, tool calls show up as log lines, and questions pop up as cards you can answer with a tap. The terminal and the phone stay in sync because both watch the same session.</p>
+<p>Approvals stay on the PC on purpose: the phone can't approve commands. Quick buttons, voice input and notifications for "finished" are built in.</p>`,
+    install: 'hermes plugins install hermes-rc',
+    links: [['GitHub', 'https://github.com/dork40/hermes-rc']],
+  },
+  {
+    id: 'lectern', cat: 'software', repo: 'dork40/lectern', year: 2026,
+    name: 'Lectern', sub: 'audiobook player',
+    line: 'A calm audiobook player for Linux, and now Android. Sleep timers, chapters, boost, casting.',
+    tags: ['GTK 4', 'libadwaita', 'GStreamer', 'Kotlin'],
+    shots: ['lectern-library', 'lectern-now-playing', 'lectern-book', 'lectern-sleep-timer'],
+    body: `<p>Built for long books: a sleep timer that pauses with you, shake to reset, real chapter names even when the file lies about them, and voice boost for quiet narrators.</p>
+<p>Casts to AirPlay, Chromecast and Roku, and keeps your place in sync with Smart AudioBook Player.</p>`,
+    install: 'sudo pacman -S lectern',
+    installNote: 'after adding the dork40 pacman repo',
+    links: [['GitHub', 'https://github.com/dork40/lectern'], ['pacman repo', 'https://github.com/dork40/arch-repo']],
+  },
+  {
+    id: 'mural', cat: 'software', repo: 'dork40/mural', year: 2026,
+    name: 'Mural', sub: 'live wallpapers',
+    line: 'Animated wallpapers, videos and pictures behind your windows and on your login screen.',
+    tags: ['Python', 'GLSL', 'Wayland & X11'],
+    shots: ['mural-app', 'mural-nebula', 'mural-aurora', 'mural-liquid', 'mural-login'],
+    body: `<p>Shader wallpapers take their colours from your theme, so they match the rest of the desktop. Seven free 4K loops of Earth at night from the Space Station are one click each.</p>
+<p>Works on Hyprland, Sway, KDE, GNOME, XFCE and i3.</p>`,
+    install: 'curl -sL dork40.github.io/mural | bash',
+    links: [['GitHub', 'https://github.com/dork40/mural']],
+  },
+  {
+    id: 'wirechat', cat: 'software', repo: 'dork40/wire', year: 2026,
+    name: 'wire chat', sub: 'terminal messenger',
+    line: 'Encrypted chat in the terminal: usernames, rooms, groups, file transfer and screen sharing.',
+    tags: ['Python', 'WebRTC', 'Android'],
+    term: ['$ wire', '  signed in as goosh', '› /join night-shift', '  room open · 3 people · end-to-end encrypted', '  bendr: build passed', '  you: nice. sending the apk', '  ▸ wire.apk  42 MB  ████████████ sent'],
+    body: `<p>Every line you type is a message. Ask someone to talk, and when they accept, a room opens on its own. Files are encrypted on the way, and you can share your screen over WebRTC.</p>
+<p>Runs on Linux and Windows, with an Android build.</p>`,
+    install: 'curl -fsSL https://raw.githubusercontent.com/dork40/wire/main/install-wire.sh | sh',
+    links: [['GitHub', 'https://github.com/dork40/wire']],
+  },
+  {
+    id: 'harbor', cat: 'software', year: 2026,
+    name: 'Harbor', sub: 'Android app',
+    line: 'Your NAS at home and away: switches from your home network to Tailscale when you leave.',
+    tags: ['Kotlin', 'Android', 'Tailscale'],
+    term: ['at home     →  your NAS over the home network', 'you leave   →  same NAS over Tailscale', 'neither     →  waits quietly, no retry storm'],
+    body: `<p>Works with TrueNAS, umbrelOS, ZimaOS, CasaOS and more. If neither route answers it waits instead of hammering the connection.</p>
+<p>Not public yet.</p>`,
+    links: [],
+  },
+  {
+    id: 'vault', cat: 'website', repo: 'dork40/vault-library-site', year: 2026,
+    name: 'Vault', sub: 'project library',
+    line: 'A small archive for games, tools and odd experiments. No build step, no backend.',
+    tags: ['HTML', 'CSS', 'JS'],
+    shots: ['vault'],
+    body: `<p>A static library site with search and categories, deployed straight to Vercel.</p>`,
+    links: [['Visit', 'https://vault-library.vercel.app'], ['GitHub', 'https://github.com/dork40/vault-library-site']],
+  },
+  {
+    id: 'site', cat: 'website', year: 2026,
+    name: 'gobbagoosh.com', sub: 'this site',
+    line: 'The page you are on. Hand-written HTML, CSS and a little JavaScript.',
+    tags: ['HTML', 'CSS', 'JS'],
+    body: `<p>No framework and no build. Stars come straight from GitHub when the page loads.</p>`,
+    links: [],
+  },
+  {
+    id: 'highnoon', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'High Noon Showdown', sub: 'Wild West duels',
+    line: 'One bell, one shot. Quick-draw duels, word duels, daily challenges and online brackets.',
+    tags: ['TypeScript', 'three.js', 'WebSockets'],
+    shots: ['highnoon'],
+    play: '/games/',
+    body: `<p>Wait for the bell, then draw. False starts lose, fake-outs are real, and online duels time both players on a shared clock so a player in Europe and one in the US get a fair draw.</p>
+<p>Music is composed, not generated. Plays on desktop, phone and controller.</p>`,
+    links: [['Play', '/games/']],
+  },
+  {
+    id: 'ironyard', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'Iron Yard', sub: '5v5 tactical shooter',
+    line: 'Bomb defusal in the browser: buy rounds, four maps, bots that play the objective.',
+    tags: ['TypeScript', 'three.js', 'Netcode'],
+    shots: ['ironyard'],
+    play: '/games/',
+    body: `<p>Deathmatch, Arms Race and an aim trainer too. Online rooms run on the server with client prediction and lag-compensated hits, so it plays the same from either side of the ocean.</p>`,
+    links: [['Play', '/games/']],
+  },
+];
+
+const CAT = { software: 'Software', website: 'Website', game: 'Game' };
+const $ = s => document.querySelector(s);
+const list = $('#list');
+const peek = $('#peek');
+const peekImg = peek.querySelector('img');
+const sheet = $('#sheet');
+const stars = {};
+const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+const INTRO = {
+  all: ['I make the stuff I wanted<br><em>and couldn\'t find.</em>', 'A Linux desktop you install with one command, apps for audiobooks and wallpapers, a remote for my AI agent, and a Wild West game you can play right now. All of it runs on my own machines every day.'],
+  software: ['Apps and tools<br><em>I use every day.</em>', 'Linux first, Android when it makes sense. Each one has a one-line install.'],
+  website: ['Websites,<br><em>written by hand.</em>', 'Small, fast pages with no framework and no build step.'],
+  game: ['Games you can play<br><em>right now.</em>', 'Free in the browser, no install. Desktop, phone or controller, and online with friends.'],
+};
+let curTab = null;
+function setIntro(tab) {
+  const intro = document.querySelector('.intro');
+  const [h, p] = INTRO[tab];
+  if (curTab === null) { intro.querySelector('h1').innerHTML = h; intro.querySelector('.lede').textContent = p; return; }
+  intro.classList.add('swap');
+  setTimeout(() => { intro.querySelector('h1').innerHTML = h; intro.querySelector('.lede').textContent = p; intro.classList.remove('swap'); }, 220);
+}
+
+function render(tab) {
+  setIntro(tab); curTab = tab;
+  const items = P.filter(p => tab === 'all' || p.cat === tab);
+  list.innerHTML = items.map((p, i) => `
+    <li>
+      <button class="row" data-id="${p.id}" style="--d:${i * 35}ms">
+        <span class="n">${String(i + 1).padStart(2, '0')}</span>
+        <span class="name">${esc(p.name)}<em>${esc(p.sub)}</em></span>
+        <span class="line">${esc(p.line)}</span>
+        <span class="meta">
+          <span class="cat">${CAT[p.cat]}</span>
+          <span class="star" data-repo="${p.repo || ''}">${p.repo && stars[p.repo] ? '★ ' + stars[p.repo] : ''}</span>
+        </span>
+        ${p.shots ? `<img class="thumb" src="img/${p.shots[0]}.webp" alt="" loading="lazy">` : ''}
+      </button>
+    </li>`).join('');
+  $('#count').textContent = `${items.length} ${items.length === 1 ? 'thing' : 'things'}`;
+  $('#feature').hidden = !(tab === 'all' || tab === 'game');
+}
+
+// tabs
+const tabs = [...document.querySelectorAll('[data-tab]')];
+function setTab(tab, push = true) {
+  if (!['all', 'software', 'website', 'game'].includes(tab)) tab = 'all';
+  tabs.forEach(t => t.getAttribute('role') === 'tab' && t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
+  render(tab);
+  if (push) history.replaceState(null, '', tab === 'all' ? location.pathname : `#${tab}s`);
+}
+tabs.forEach(t => t.addEventListener('click', e => { e.preventDefault(); setTab(t.dataset.tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
+
+// cursor-follow preview (desktop only)
+let px = 0, py = 0, tx = 0, ty = 0, raf = 0;
+function loop() {
+  px += (tx - px) * 0.18; py += (ty - py) * 0.18;
+  peek.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+  raf = Math.abs(tx - px) + Math.abs(ty - py) > 0.3 ? requestAnimationFrame(loop) : 0;
+}
+if (fine) {
+  list.addEventListener('pointermove', e => {
+    tx = e.clientX + 28; ty = e.clientY - 120;
+    tx = Math.min(tx, innerWidth - 380);
+    if (!raf) raf = requestAnimationFrame(loop);
+  });
+  list.addEventListener('pointerover', e => {
+    const row = e.target.closest('.row'); if (!row) return;
+    const p = P.find(x => x.id === row.dataset.id);
+    if (p.shots) { peekImg.src = `img/${p.shots[0]}.webp`; peek.classList.add('on'); }
+    else peek.classList.remove('on');
+  });
+  list.addEventListener('pointerleave', () => peek.classList.remove('on'));
+}
+
+// detail sheet
+function open(id) {
+  const p = P.find(x => x.id === id); if (!p) return;
+  $('#sheet-meta').innerHTML = `<span>${CAT[p.cat]}</span><span>${p.tags.map(esc).join(' · ')}</span>${p.repo && stars[p.repo] ? `<span>★ ${stars[p.repo]}</span>` : ''}`;
+  $('#sheet-title').innerHTML = `${esc(p.name)} <em>${esc(p.sub)}</em>`;
+  $('#sheet-lede').textContent = p.line;
+  const shots = $('#sheet-shots');
+  if (p.shots) shots.innerHTML = p.shots.map(s => `<img src="img/${s}.webp" alt="${esc(p.name)} screenshot" loading="lazy">`).join('');
+  else if (p.term) shots.innerHTML = `<pre class="term" aria-label="Example"><span class="term-tag">example</span><code>${p.term.map(esc).join('\n')}</code></pre>`;
+  else shots.innerHTML = '';
+  shots.classList.toggle('one', !p.shots || p.shots.length === 1);
+  let body = p.badge ? `<p class="badge">${esc(p.badge)}</p>` : '';
+  body += p.body;
+  if (p.install) body += `<div class="install"><span class="lbl">Install${p.installNote ? ` <em>${esc(p.installNote)}</em>` : ''}</span><button class="copy" data-copy="${esc(p.install)}"><code>${esc(p.install)}</code><span class="ok">Copy</span></button></div>`;
+  const links = [...(p.links || [])];
+  if (links.length) body += `<p class="links">${links.map(([t, u]) => `<a class="${t === 'Play' ? 'play' : ''}" href="${u}">${t} <span aria-hidden="true">${t === 'Play' ? '→' : '↗'}</span></a>`).join('')}</p>`;
+  $('#sheet-body').innerHTML = body;
+  sheet.showModal();
+  sheet.querySelector('.sheet-inner').scrollTop = 0;
+  history.replaceState(null, '', `#${p.id}`);
+}
+list.addEventListener('click', e => { const row = e.target.closest('.row'); if (row) open(row.dataset.id); });
+$('#close').addEventListener('click', () => sheet.close());
+sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
+sheet.addEventListener('close', () => {
+  const t = tabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.tab || 'all';
+  history.replaceState(null, '', t === 'all' ? location.pathname : `#${t}s`);
+});
+sheet.addEventListener('click', async e => {
+  const b = e.target.closest('.copy'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.classList.add('done'); b.querySelector('.ok').textContent = 'Copied'; setTimeout(() => { b.classList.remove('done'); b.querySelector('.ok').textContent = 'Copy'; }, 1600); } catch { }
+});
+
+// live stars from GitHub (cached for an hour)
+async function loadStars() {
+  const key = 'gg-stars-v1';
+  try {
+    const c = JSON.parse(localStorage.getItem(key) || 'null');
+    if (c && Date.now() - c.t < 3600e3) { Object.assign(stars, c.s); return paintStars(); }
+  } catch { }
+  try {
+    const r = await fetch('https://api.github.com/users/dork40/repos?per_page=100');
+    if (!r.ok) return;
+    for (const x of await r.json()) if (x.stargazers_count) stars[x.full_name] = x.stargazers_count;
+    localStorage.setItem(key, JSON.stringify({ t: Date.now(), s: stars }));
+    paintStars();
+  } catch { }
+}
+function paintStars() {
+  document.querySelectorAll('.star[data-repo]').forEach(el => { const n = stars[el.dataset.repo]; el.textContent = n ? `★ ${n}` : ''; });
+}
+
+// Old game links (gobbagoosh.com/#party/X, ?iy=ROOM, #profile...) go to the game, now at /games/.
+(() => {
+  const h = location.hash.slice(1), q = new URLSearchParams(location.search);
+  const ours = ['', 'softwares', 'websites', 'games'].includes(h) || P.some(p => p.id === h);
+  if (q.has('iy') || q.has('source') || (h && !ours)) location.replace('/games/' + location.search + location.hash);
+})();
+
+// boot
+const h = location.hash.slice(1);
+const fromHash = { softwares: 'software', websites: 'website', games: 'game' }[h];
+setTab(fromHash || 'all', false);
+if (h && P.some(p => p.id === h)) open(h);
+loadStars();

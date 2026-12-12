@@ -62,12 +62,12 @@ export async function initCloud() {
 
 export async function sendMagicLink(email: string) {
   if (!supabase) throw new Error("Accounts need Supabase configuration.");
-  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}/#profile` } });
+  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}/games/#profile` } });
   if (error) throw new Error(error.message);
 }
 export async function signInWithGoogle() {
   if (!supabase) throw new Error("Accounts need Supabase configuration.");
-  const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/#profile`, skipBrowserRedirect: true } });
+  const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/games/#profile`, skipBrowserRedirect: true } });
   if (error || !data.url) { googleAvailable = false; notify(); throw new Error("Google sign-in is not available yet."); }
   // Probe the authorize URL first: Supabase answers 400 when the provider is disabled.
   try {

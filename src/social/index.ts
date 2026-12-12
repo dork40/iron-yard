@@ -38,7 +38,7 @@ export function parseRoute(hash: string): Route | null {
 const iyRoom = () => document.querySelector("#iy-net-roomcode")?.textContent?.trim() || undefined;
 const initials = (name: string) => name.split(/\s+/).map(w => w[0] ?? "").join("").slice(0, 2).toUpperCase() || "?";
 const avatar = (name: string, color: string, size = 36) => `<span class="sg-avatar" style="--c:${esc(color)};--s:${size}px">${esc(initials(name))}</span>`;
-export const profileLink = (name: string) => `${location.origin}/#u/${encodeURIComponent(name)}`;
+export const profileLink = (name: string) => `${location.origin}/games/#u/${encodeURIComponent(name)}`;
 
 // ── toast ──────────────────────────────────────────────────────────────────────────────────────
 function toast(html: string, actions: { label: string; run: () => void; primary?: boolean }[] = [], ms = 15000) {
