@@ -7,7 +7,7 @@ function precacheManifest(): Plugin {
     name: "hn-precache-manifest",
     apply: "build",
     generateBundle(_options, bundle) {
-      const files = Object.keys(bundle).filter(name => /\.(js|css|html|png|svg|webmanifest)$/.test(name)).map(name => `/${name}`);
+      const files = Object.keys(bundle).filter(name => /\.(js|css|html|png|svg|webmanifest)$/.test(name)).map(name => name === "index.html" ? "/games/index.html" : `/${name}`);
       const version = Object.keys(bundle).filter(name => name.startsWith("assets/")).sort().join("|");
       let hash = 0; for (const char of version) hash = (hash * 31 + char.charCodeAt(0)) | 0;
       this.emitFile({ type: "asset", fileName: "precache-manifest.json", source: JSON.stringify({ version: (hash >>> 0).toString(36), files }) });

@@ -1,36 +1,84 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0c0907" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="High Noon" />
-    <meta name="description" content="High Noon Showdown: a free western duel game. Quick draws, bottle shooting, a daily challenge, leaderboards, online duels and the Iron Yard 5v5 shooter." />
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link rel="canonical" href="https://gobbagoosh.com/" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="High Noon Showdown" />
-    <meta property="og:title" content="High Noon Showdown — one bell, one shot" />
-    <meta property="og:description" content="Free western duels in your browser: quick draw, bottle shot, trail trace, a daily challenge and the Iron Yard 5v5 shooter." />
-    <meta property="og:url" content="https://gobbagoosh.com/" />
-    <meta property="og:image" content="https://gobbagoosh.com/og-image.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="HIGH NOON SHOWDOWN wordmark over a desert sunset street with two gunslingers" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="High Noon Showdown — one bell, one shot" />
-    <meta name="twitter:description" content="Free western duels in your browser, a daily challenge and leaderboards." />
-    <meta name="twitter:image" content="https://gobbagoosh.com/og-image.png" />
-    <title>High Noon Showdown</title>
-    <style>html,body{background:#0c0907;color:#ecdfc8}</style>
-    <script type="module" crossorigin src="/assets/index-DarZ2-s9.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CkqoeIAs.css">
-  </head>
-  <body>
-    <div id="app"></div>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gobbagoosh — things dork40 builds</title>
+<meta name="description" content="Linux desktops, Android apps, Hermes plugins and a Wild West browser game, built by dork40.">
+<meta name="theme-color" content="#0c0b0a">
+<meta property="og:title" content="gobbagoosh">
+<meta property="og:description" content="Linux desktops, Android apps, Hermes plugins and a Wild West browser game.">
+<meta property="og:image" content="https://gobbagoosh.com/img/og.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c0b0a'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-style='italic' font-size='22' text-anchor='middle' fill='%23f08a4b'%3Eg%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="bar">
+  <a class="mark" href="#" data-tab="all" aria-label="gobbagoosh home"><span class="g">g</span>obbagoosh</a>
+  <nav class="tabs" role="tablist" aria-label="Show">
+    <button role="tab" data-tab="all" aria-selected="true">Everything</button>
+    <button role="tab" data-tab="software">Software</button>
+    <button role="tab" data-tab="website">Websites</button>
+    <button role="tab" data-tab="game">Games</button>
+  </nav>
+  <div class="right">
+    <a class="gh" href="https://github.com/dork40" rel="me">github/dork40 <span aria-hidden="true">↗</span></a>
+    <a class="playbtn" href="/games/">Play games <span aria-hidden="true">→</span></a>
+  </div>
+</header>
+
+<main>
+  <section class="intro">
+    <p class="kicker">dork40 · since 2026</p>
+    <h1>I make the stuff I wanted<br><em>and couldn't find.</em></h1>
+    <p class="lede">A Linux desktop you install with one command, apps for audiobooks and wallpapers, a remote for my AI agent, and a Wild West game you can play right now. All of it runs on my own machines every day.</p>
+  </section>
+
+  <section class="feature" id="feature" aria-label="Play">
+    <a class="feature-card" href="/games/" data-cat="game">
+      <div class="feature-art"><img src="img/highnoon.webp" alt="High Noon Showdown title screen: a desert town at sunset" loading="eager"></div>
+      <div class="feature-copy">
+        <div>
+          <span class="chip">Browser game · free · no install</span>
+          <p>Quick-draw duels, online brackets with friends, and Iron Yard, a 5v5 tactical shooter. Desktop, phone or controller.</p>
+        </div>
+        <span class="cta">Play High Noon <span aria-hidden="true">→</span></span>
+      </div>
+    </a>
+  </section>
+
+  <section class="index" aria-label="Projects">
+    <div class="index-head">
+      <span id="count">—</span>
+      <span class="hint">Hover for a look, click for the details</span>
+    </div>
+    <ol id="list" class="list"></ol>
+  </section>
+
+  <footer class="foot">
+    <p>Built by hand at gobbagoosh.com. Code for everything public lives on <a href="https://github.com/dork40">GitHub</a>.</p>
+    <p class="tiny">Some of these were written with an AI pair and say so in their READMEs. All of them are used daily by the person who asked for them.</p>
+  </footer>
+</main>
+
+<div class="peek" id="peek" aria-hidden="true"><img alt=""></div>
+
+<dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+  <div class="sheet-inner">
+    <button class="close" id="close" aria-label="Close">Close <kbd>esc</kbd></button>
+    <div class="sheet-meta" id="sheet-meta"></div>
+    <h2 id="sheet-title"></h2>
+    <p class="sheet-lede" id="sheet-lede"></p>
+    <div class="shots" id="sheet-shots"></div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</dialog>
+
+<script src="main.js" defer></script>
+</body>
 </html>
