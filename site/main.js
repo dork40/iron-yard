@@ -8,7 +8,7 @@ const P = [
     tags: ['Hyprland', 'Shell', 'Python'],
     shots: ['rice-noir', 'rice-liquid', 'rice-aurora', 'rice-wardrobe', 'rice-mono'],
     body: `<p>Bar, launcher, lock screen, notifications, wallpapers and a styles switcher, all themed together. Pick Noir, Liquid Glass, Aurora or Mono and everything changes at once.</p>
-<p>The installer is tested on clean Arch, Fedora, Ubuntu and Bazzite VMs. There's also a <a href="https://github.com/dork40/hyprland-rice-noai">no-AI edition</a> without the assistant keys.</p>`,
+<p>The installer is tested on clean Arch, Fedora, Ubuntu and Bazzite VMs. There's also a <a href="https://github.com/dork40/hyprland-rice-noai" target="_blank" rel="noopener">no-AI edition</a> without the assistant keys.</p>`,
     links: [['GitHub', 'https://github.com/dork40/hyprland-rice']],
   },
   {
@@ -66,14 +66,6 @@ const P = [
     term: ['at home     →  your NAS over the home network', 'you leave   →  same NAS over Tailscale', 'neither     →  waits quietly, no retry storm'],
     body: `<p>Works with TrueNAS, umbrelOS, ZimaOS, CasaOS and more. If neither route answers it waits instead of hammering the connection.</p>
 <p>Not public yet. Screenshots use a made-up NAS.</p>`,
-    links: [],
-  },
-  {
-    id: 'site', cat: 'website', year: 2026,
-    name: 'gobbagoosh.com', sub: 'this site',
-    line: 'The page you are on. Hand-written HTML, CSS and a little JavaScript.',
-    tags: ['HTML', 'CSS', 'JS'],
-    body: `<p>No framework and no build. Stars come straight from GitHub when the page loads.</p>`,
     links: [],
   },
   {
@@ -195,7 +187,7 @@ function open(id) {
   body += p.body;
   if (p.install) body += `<div class="install"><span class="lbl">Install${p.installNote ? ` <em>${esc(p.installNote)}</em>` : ''}</span><button class="copy" data-copy="${esc(p.install)}"><code>${esc(p.install)}</code><span class="ok">Copy</span></button></div>`;
   const links = [...(p.links || [])];
-  if (links.length) body += `<p class="links">${links.map(([t, u]) => `<a class="${t === 'Play' ? 'play' : ''}" href="${u}">${t} <span aria-hidden="true">${t === 'Play' ? '→' : '↗'}</span></a>`).join('')}</p>`;
+  if (links.length) body += `<p class="links">${links.map(([t, u]) => `<a class="${t === 'Play' ? 'play' : ''}" href="${u}"${/^https?:/.test(u) && !u.includes('gobbagoosh.com') ? ' target="_blank" rel="noopener"' : ''}>${t} <span aria-hidden="true">${t === 'Play' ? '→' : '↗'}</span></a>`).join('')}</p>`;
   $('#sheet-body').innerHTML = body;
   sheet.showModal();
   sheet.querySelector('.sheet-inner').scrollTop = 0;
