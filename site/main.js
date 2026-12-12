@@ -191,7 +191,8 @@ function open(id) {
   body += p.body;
   if (p.install) body += `<div class="install"><span class="lbl">Install${p.installNote ? ` <em>${esc(p.installNote)}</em>` : ''}</span><button class="copy" data-copy="${esc(p.install)}"><code>${esc(p.install)}</code><span class="ok">Copy</span></button></div>`;
   const links = [...(p.links || [])];
-  if (links.length) body += `<p class="links">${links.map(([t, u]) => `<a class="${t === 'Play' ? 'play' : ''}" href="${u}"${/^https?:/.test(u) && !u.includes('gobbagoosh.com') ? ' target="_blank" rel="noopener"' : ''}>${t} <span aria-hidden="true">${t === 'Play' ? '→' : '↗'}</span></a>`).join('')}</p>`;
+  links.push(['Share', `https://gobbagoosh.com/p/${p.id}/`]);
+  if (links.length) body += `<p class="links">${links.map(([t, u]) => t === 'Share' ? `<button class="share" data-copy="${u}">Copy link</button>` : `<a class="${t === 'Play' ? 'play' : ''}" href="${u}"${/^https?:/.test(u) && !u.includes('gobbagoosh.com') ? ' target="_blank" rel="noopener"' : ''}>${t} <span aria-hidden="true">${t === 'Play' ? '→' : '↗'}</span></a>`).join('')}</p>`;
   $('#sheet-body').innerHTML = body;
   sheet.showModal();
   sheet.querySelector('.sheet-inner').scrollTop = 0;
@@ -207,6 +208,12 @@ sheet.addEventListener('close', () => {
   history.replaceState(null, '', t === 'all' ? location.pathname : `#${t}s`);
 });
 sheet.addEventListener('click', async e => {
+  const s = e.target.closest('.share');
+  if (s) {
+    if (navigator.share && matchMedia('(hover: none)').matches) { try { await navigator.share({ url: s.dataset.copy }); } catch { } return; }
+    try { await navigator.clipboard.writeText(s.dataset.copy); s.textContent = 'Link copied'; setTimeout(() => { s.textContent = 'Copy link'; }, 1600); } catch { }
+    return;
+  }
   const b = e.target.closest('.copy'); if (!b) return;
   try { await navigator.clipboard.writeText(b.dataset.copy); b.classList.add('done'); b.querySelector('.ok').textContent = 'Copied'; setTimeout(() => { b.classList.remove('done'); b.querySelector('.ok').textContent = 'Copy'; }, 1600); } catch { }
 });
