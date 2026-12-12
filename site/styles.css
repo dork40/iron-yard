@@ -254,3 +254,10 @@ kbd { font: 400 11px/1 var(--mono); color: var(--mute); border: 1px solid var(--
   *, *::before, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* phone screenshots: tall, side by side */
+.shots.tall { grid-auto-columns: 38%; }
+.shots.tall img { aspect-ratio: 9 / 20; object-fit: cover; object-position: top; }
+.peek.tall { width: 220px; aspect-ratio: 9 / 16; }
+.peek.tall img { object-position: top; }
+@media (max-width: 720px) { .shots.tall { grid-auto-columns: 62%; } }

@@ -62,9 +62,10 @@ const P = [
     name: 'Harbor', sub: 'Android app',
     line: 'Your NAS at home and away: switches from your home network to Tailscale when you leave.',
     tags: ['Kotlin', 'Android', 'Tailscale'],
+    shots: ['harbor-home', 'harbor-apps', 'harbor-files', 'harbor-app-actions', 'harbor-settings'],
     term: ['at home     →  your NAS over the home network', 'you leave   →  same NAS over Tailscale', 'neither     →  waits quietly, no retry storm'],
     body: `<p>Works with TrueNAS, umbrelOS, ZimaOS, CasaOS and more. If neither route answers it waits instead of hammering the connection.</p>
-<p>Not public yet.</p>`,
+<p>Not public yet. Screenshots use a made-up NAS.</p>`,
     links: [],
   },
   {
@@ -172,7 +173,7 @@ if (fine) {
   list.addEventListener('pointerover', e => {
     const row = e.target.closest('.row'); if (!row) return;
     const p = P.find(x => x.id === row.dataset.id);
-    if (p.shots) { peekImg.src = `img/${p.shots[0]}.webp`; peek.classList.add('on'); }
+    if (p.shots) { peekImg.src = `img/${p.shots[0]}.webp`; peek.classList.toggle('tall', p.id === 'harbor'); peek.classList.add('on'); }
     else peek.classList.remove('on');
   });
   list.addEventListener('pointerleave', () => peek.classList.remove('on'));
@@ -189,6 +190,7 @@ function open(id) {
   else if (p.term) shots.innerHTML = `<pre class="term" aria-label="Example"><span class="term-tag">example</span><code>${p.term.map(esc).join('\n')}</code></pre>`;
   else shots.innerHTML = '';
   shots.classList.toggle('one', !p.shots || p.shots.length === 1);
+  shots.classList.toggle('tall', p.id === 'harbor');
   let body = p.badge ? `<p class="badge">${esc(p.badge)}</p>` : '';
   body += p.body;
   if (p.install) body += `<div class="install"><span class="lbl">Install${p.installNote ? ` <em>${esc(p.installNote)}</em>` : ''}</span><button class="copy" data-copy="${esc(p.install)}"><code>${esc(p.install)}</code><span class="ok">Copy</span></button></div>`;
