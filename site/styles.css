@@ -132,11 +132,13 @@ h1 em { color: var(--paper-2); }
   position: relative; animation: rise .6s cubic-bezier(.2,.7,.1,1) both; animation-delay: var(--d);
 }
 .row::before {
-  content: ''; position: absolute; inset: 0 calc(var(--pad) * -1); z-index: -1;
-  background: linear-gradient(90deg, rgb(240 138 75 / .07), transparent 65%);
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgb(240 138 75 / .06), transparent 70%);
   opacity: 0; transition: opacity .25s;
 }
 .row:hover::before, .row:focus-visible::before { opacity: 1; }
+.row:focus { outline: none; }
+.row:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--sun); }
 .n { font: 400 13px/1 var(--mono); color: var(--mute); }
 .name { font: 400 clamp(28px, 3vw, 42px)/1 var(--serif); letter-spacing: -.015em; transition: color .2s, transform .35s cubic-bezier(.2,.7,.1,1); }
 .name em { display: block; margin-top: 8px; font: 400 12.5px/1.2 var(--mono); color: var(--mute); font-style: normal; letter-spacing: .02em; }
