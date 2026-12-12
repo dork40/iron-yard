@@ -8,12 +8,14 @@
 <meta name="theme-color" content="#0c0b0a">
 <meta property="og:title" content="gobbagoosh">
 <meta property="og:description" content="Linux desktops, Android apps, Hermes plugins and a Wild West browser game.">
-<meta property="og:image" content="https://gobbagoosh.com/img/og.webp">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://gobbagoosh.com/og/obsidian.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c0b0a'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-style='italic' font-size='22' text-anchor='middle' fill='%23f08a4b'%3Eg%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=acd36cfc01">
 </head>
 <body>
 <div class="grain" aria-hidden="true"></div>
@@ -21,14 +23,11 @@
 <header class="bar">
   <a class="mark" href="#" data-tab="all" aria-label="gobbagoosh home"><span class="g">g</span>obbagoosh</a>
   <nav class="tabs" role="tablist" aria-label="Show">
-    <button role="tab" data-tab="all" aria-selected="true">Everything</button>
-    <button role="tab" data-tab="software">Software</button>
-    <button role="tab" data-tab="website">Websites</button>
-    <button role="tab" data-tab="game">Games</button>
+    <button role="tab" data-tab="all" aria-selected="true">Projects</button>
+    <button role="tab" data-tab="game">Web games</button>
   </nav>
   <div class="right">
-    <a class="gh" href="https://github.com/dork40" rel="me">github/dork40 <span aria-hidden="true">↗</span></a>
-    <a class="playbtn" href="/games/">Play games <span aria-hidden="true">→</span></a>
+    <a class="gh" href="https://github.com/dork40" rel="me noopener" target="_blank">github/dork40 <span aria-hidden="true">↗</span></a>
   </div>
 </header>
 
@@ -37,6 +36,15 @@
     <p class="kicker">dork40 · since 2026</p>
     <h1>I make the stuff I wanted<br><em>and couldn't find.</em></h1>
     <p class="lede">A Linux desktop you install with one command, apps for audiobooks and wallpapers, a remote for my AI agent, and a Wild West game you can play right now. All of it runs on my own machines every day.</p>
+  </section>
+
+
+  <section class="index" aria-label="Projects">
+    <div class="index-head">
+      <span id="count">—</span>
+      <span class="hint">Hover for a look, click for the details</span>
+    </div>
+    <ol id="list" class="list"></ol>
   </section>
 
   <section class="feature" id="feature" aria-label="Play">
@@ -52,16 +60,8 @@
     </a>
   </section>
 
-  <section class="index" aria-label="Projects">
-    <div class="index-head">
-      <span id="count">—</span>
-      <span class="hint">Hover for a look, click for the details</span>
-    </div>
-    <ol id="list" class="list"></ol>
-  </section>
-
   <footer class="foot">
-    <p>Built by hand at gobbagoosh.com. Code for everything public lives on <a href="https://github.com/dork40">GitHub</a>.</p>
+    <p>Built by hand at gobbagoosh.com. Code for everything public lives on <a href="https://github.com/dork40" target="_blank" rel="noopener">GitHub</a>.</p>
     <p class="tiny">Some of these were written with an AI pair and say so in their READMEs. All of them are used daily by the person who asked for them.</p>
   </footer>
 </main>
@@ -70,7 +70,7 @@
 
 <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
   <div class="sheet-inner">
-    <button class="close" id="close" aria-label="Close">Close <kbd>esc</kbd></button>
+    <div class="sheet-top"><button class="close" id="close" aria-label="Close">Close <kbd>esc</kbd></button></div>
     <div class="sheet-meta" id="sheet-meta"></div>
     <h2 id="sheet-title"></h2>
     <p class="sheet-lede" id="sheet-lede"></p>
@@ -79,6 +79,6 @@
   </div>
 </dialog>
 
-<script src="main.js" defer></script>
+<script src="main.js?v=578500b0a1" defer></script>
 </body>
 </html>
