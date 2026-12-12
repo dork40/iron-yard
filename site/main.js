@@ -2,8 +2,8 @@
 
 const P = [
   {
-    id: 'wire', cat: 'software', repo: 'dork40/hyprland-rice', year: 2026,
-    name: 'wire', sub: 'Hyprland desktop',
+    id: 'obsidian', cat: 'software', repo: 'dork40/hyprland-rice', year: 2026,
+    name: 'Obsidian', sub: 'Hyprland desktop',
     line: 'A complete Hyprland desktop in one command. Black, glassy, minimal, four looks on one key.',
     tags: ['Hyprland', 'Shell', 'Python'],
     shots: ['rice-noir', 'rice-liquid', 'rice-aurora', 'rice-wardrobe', 'rice-mono'],
@@ -48,7 +48,7 @@ const P = [
   },
   {
     id: 'wirechat', cat: 'software', repo: 'dork40/wire', year: 2026,
-    name: 'wire chat', sub: 'terminal messenger',
+    name: 'wire', sub: 'terminal messenger',
     line: 'Encrypted chat in the terminal: usernames, rooms, groups, file transfer and screen sharing.',
     tags: ['Python', 'WebRTC', 'Android'],
     term: ['$ wire', '  signed in as goosh', '› /join night-shift', '  room open · 3 people · end-to-end encrypted', '  bendr: build passed', '  you: nice. sending the apk', '  ▸ wire.apk  42 MB  ████████████ sent'],
@@ -66,15 +66,6 @@ const P = [
     body: `<p>Works with TrueNAS, umbrelOS, ZimaOS, CasaOS and more. If neither route answers it waits instead of hammering the connection.</p>
 <p>Not public yet.</p>`,
     links: [],
-  },
-  {
-    id: 'vault', cat: 'website', repo: 'dork40/vault-library-site', year: 2026,
-    name: 'Vault', sub: 'project library',
-    line: 'A small archive for games, tools and odd experiments. No build step, no backend.',
-    tags: ['HTML', 'CSS', 'JS'],
-    shots: ['vault'],
-    body: `<p>A static library site with search and categories, deployed straight to Vercel.</p>`,
-    links: [['Visit', 'https://vault-library.vercel.app'], ['GitHub', 'https://github.com/dork40/vault-library-site']],
   },
   {
     id: 'site', cat: 'website', year: 2026,
