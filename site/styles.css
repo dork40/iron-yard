@@ -140,12 +140,13 @@ h1 em { color: var(--paper-2); }
 .row:focus { outline: none; }
 .row:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--sun); }
 .n { font: 400 13px/1 var(--mono); color: var(--mute); }
+.n.top { color: var(--sun-2); }
 .name { font: 400 clamp(28px, 3vw, 42px)/1 var(--serif); letter-spacing: -.015em; transition: color .2s, transform .35s cubic-bezier(.2,.7,.1,1); }
 .name em { display: block; margin-top: 8px; font: 400 12.5px/1.2 var(--mono); color: var(--mute); font-style: normal; letter-spacing: .02em; }
 .row:hover .name { color: var(--sun-2); transform: translateX(6px); }
 .line { color: var(--paper-2); max-width: 56ch; text-wrap: pretty; }
 .meta { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font: 400 12.5px/1 var(--mono); color: var(--mute); }
-.star { color: var(--sun-2); min-height: 1em; }
+.star { color: var(--sun-2); min-height: 1em; font-size: 14px; }
 .thumb { display: none; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }

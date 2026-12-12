@@ -110,6 +110,7 @@ const INTRO = {
 };
 let curTab = null;
 function setIntro(tab) {
+  if (tab === curTab) return;
   const intro = document.querySelector('.intro');
   const [h, p] = INTRO[tab];
   if (curTab === null) { intro.querySelector('h1').innerHTML = h; intro.querySelector('.lede').textContent = p; return; }
@@ -119,11 +120,14 @@ function setIntro(tab) {
 
 function render(tab) {
   setIntro(tab); curTab = tab;
-  const items = P.filter(p => tab === 'game' ? p.cat === 'game' : p.cat !== 'game');
+  const items = P.filter(p => tab === 'game' ? p.cat === 'game' : p.cat !== 'game')
+    // Leaderboard: most GitHub stars first; ties keep their written order.
+    .map((p, i) => ({ p, i, s: (p.repo && stars[p.repo]) || 0 }))
+    .sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.p);
   list.innerHTML = items.map((p, i) => `
     <li>
       <button class="row" data-id="${p.id}" style="--d:${i * 35}ms">
-        <span class="n">${String(i + 1).padStart(2, '0')}</span>
+        <span class="n${i < 3 && p.repo && stars[p.repo] ? ' top' : ''}">${String(i + 1).padStart(2, '0')}</span>
         <span class="name">${esc(p.name)}<em>${esc(p.sub)}</em></span>
         <span class="line">${esc(p.line)}</span>
         <span class="meta">
@@ -133,7 +137,7 @@ function render(tab) {
         ${p.shots ? `<img class="thumb" src="img/${p.shots[0]}.webp" alt="" loading="lazy">` : ''}
       </button>
     </li>`).join('');
-  $('#count').textContent = `${items.length} ${items.length === 1 ? 'thing' : 'things'}`;
+  $('#count').textContent = `${items.length} ${items.length === 1 ? 'thing' : 'things'} · ranked by GitHub stars`;
   $('#feature').hidden = tab !== 'game';
   const idx = document.querySelector('.index'), feat = $('#feature');
   if (tab === 'game') idx.before(feat); else idx.after(feat);
@@ -222,9 +226,7 @@ async function loadStars() {
     paintStars();
   } catch { }
 }
-function paintStars() {
-  document.querySelectorAll('.star[data-repo]').forEach(el => { const n = stars[el.dataset.repo]; el.textContent = n ? `★ ${n}` : ''; });
-}
+function paintStars() { render(curTab || 'all'); }
 
 // Old game links (gobbagoosh.com/#party/X, ?iy=ROOM, #profile...) go to the game, now at /games/.
 (() => {
