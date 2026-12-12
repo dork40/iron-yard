@@ -119,7 +119,7 @@ const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 const INTRO = {
-  all: ['I make the stuff I wanted<br><em>and couldn\'t find.</em>', 'A Linux desktop you install with one command, apps for audiobooks and wallpapers, a remote for my AI agent, and a Wild West game you can play right now. All of it runs on my own machines every day.'],
+  all: ['Things I build<br><em>and use every day.</em>', 'A Linux desktop you install with one command, apps for audiobooks and wallpapers, a remote for my AI agent, and more.'],
   software: ['Apps and tools<br><em>I use every day.</em>', 'Linux first, Android when it makes sense. Each one has a one-line install.'],
   website: ['Websites,<br><em>written by hand.</em>', 'Small, fast pages with no framework and no build step.'],
   game: ['Games you can play<br><em>right now.</em>', 'Free in the browser, no install. Desktop, phone or controller, and online with friends.'],
@@ -135,7 +135,7 @@ function setIntro(tab) {
 
 function render(tab) {
   setIntro(tab); curTab = tab;
-  const items = P.filter(p => tab === 'all' || p.cat === tab);
+  const items = P.filter(p => tab === 'game' ? p.cat === 'game' : p.cat !== 'game');
   list.innerHTML = items.map((p, i) => `
     <li>
       <button class="row" data-id="${p.id}" style="--d:${i * 35}ms">
@@ -150,13 +150,15 @@ function render(tab) {
       </button>
     </li>`).join('');
   $('#count').textContent = `${items.length} ${items.length === 1 ? 'thing' : 'things'}`;
-  $('#feature').hidden = !(tab === 'all' || tab === 'game');
+  $('#feature').hidden = tab !== 'game';
+  const idx = document.querySelector('.index'), feat = $('#feature');
+  if (tab === 'game') idx.before(feat); else idx.after(feat);
 }
 
 // tabs
 const tabs = [...document.querySelectorAll('[data-tab]')];
 function setTab(tab, push = true) {
-  if (!['all', 'software', 'website', 'game'].includes(tab)) tab = 'all';
+  if (!['all', 'game'].includes(tab)) tab = 'all';
   tabs.forEach(t => t.getAttribute('role') === 'tab' && t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
   render(tab);
   if (push) history.replaceState(null, '', tab === 'all' ? location.pathname : `#${tab}s`);
@@ -240,13 +242,13 @@ function paintStars() {
 // Old game links (gobbagoosh.com/#party/X, ?iy=ROOM, #profile...) go to the game, now at /games/.
 (() => {
   const h = location.hash.slice(1), q = new URLSearchParams(location.search);
-  const ours = ['', 'softwares', 'websites', 'games'].includes(h) || P.some(p => p.id === h);
+  const ours = ['', 'games'].includes(h) || P.some(p => p.id === h);
   if (q.has('iy') || q.has('source') || (h && !ours)) location.replace('/games/' + location.search + location.hash);
 })();
 
 // boot
 const h = location.hash.slice(1);
-const fromHash = { softwares: 'software', websites: 'website', games: 'game' }[h];
+const fromHash = { games: 'game' }[h];
 setTab(fromHash || 'all', false);
 if (h && P.some(p => p.id === h)) open(h);
 loadStars();
