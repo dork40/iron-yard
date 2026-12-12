@@ -24,11 +24,16 @@ const turnSecret = process.env.TURN_SHARED_SECRET;
 const turnTicketSecret = process.env.TURN_TICKET_SECRET;
 const turnUrls = (process.env.TURN_URLS ?? "").split(",").map(value => value.trim()).filter(Boolean);
 const ttlSeconds = Math.min(3600, Math.max(60, Number(process.env.TURN_TTL_SECONDS ?? 600)));
+const runTicketSecret = process.env.RUN_TICKET_SECRET?.trim();
+const maxConnectionsPerIp = boundedInteger(process.env.MAX_CONNECTIONS_PER_IP, 12, 1, 1_000);
+const maxRoundRooms = boundedInteger(process.env.MAX_ROUND_ROOMS, 200, 1, 10_000);
+const maxArenaRooms = boundedInteger(process.env.MAX_ARENA_ROOMS, 100, 1, 10_000);
 const validTurnUrls = turnUrls.length > 0 && turnUrls.every(url => /^turns?:\/\//i.test(url));
 if (process.env.NODE_ENV === "production" && !origins.length) throw new Error("Production requires exact allowed browser origins.");
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet());
 app.use(cors({ origin(origin, callback) { callback(null, Boolean(origin && origins.includes(origin))); }, methods: ["GET"], maxAge: 86400 }));
 app.use("/v1/turn-credentials", (request, response, next) => {
@@ -62,13 +67,28 @@ app.get("/v1/turn-credentials", (request, response) => {
   return response.json({ iceServers: [{ urls: turnUrls, username, credential: crypto.createHmac("sha1", turnSecret).update(username).digest("base64") }], expiresAt: new Date(expires * 1000).toISOString() });
 });
 
+// Single-use run tickets: the DB (hn_private.consume_ticket) checks the HMAC, age and nonce before accepting a result.
+app.use("/v1/run-ticket", (request, response, next) => {
+  const origin = request.get("origin");
+  if (origins.length && (!origin || !origins.includes(origin))) return response.status(403).json({ error: "Untrusted browser origin." });
+  return next();
+});
+app.use("/v1/run-ticket", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false }));
+app.get("/v1/run-ticket", (_request, response) => {
+  response.set({ "Cache-Control": "no-store", Vary: "Origin" });
+  if (!runTicketSecret || runTicketSecret.length < 32) return response.status(503).json({ error: "Run tickets are not configured." });
+  const issuedAt = Math.floor(Date.now() / 1000), nonce = crypto.randomBytes(16).toString("hex");
+  const signature = crypto.createHmac("sha256", runTicketSecret).update(`hn1.${issuedAt}.${nonce}`).digest("hex");
+  return response.json({ ticket: `${issuedAt}.${nonce}.${signature}`, issuedAt });
+});
+
 type Client = { socket: WebSocket; room?: string; seat?: "host" | "guest" };
 type Match = { startedAt: number; actions: Partial<Record<"host" | "guest", { receivedAt: number }>> };
 const rooms = new Map<string, Set<Client>>(), matches = new Map<string, Match>();
 const joinMessage = z.object({ type: z.literal("join"), room: z.string().regex(/^[A-Z0-9]{6}$/), seat: z.enum(["host", "guest"]) });
 const actionMessage = z.object({ type: z.literal("action"), reactionMs: z.number().finite().min(0).max(10_000) });
 const server = http.createServer(app);
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
 function send(socket: WebSocket, payload: object) { if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload)); }
 function broadcast(room: string, payload: object) { rooms.get(room)?.forEach(client => send(client.socket, payload)); }
 wss.on("connection", socket => {
@@ -77,9 +97,12 @@ wss.on("connection", socket => {
     try {
       const message = JSON.parse(raw.toString()) as unknown, join = joinMessage.safeParse(message);
       if (join.success) {
+        if (client.room) return send(socket, { type: "error", message: "Already joined a room." });
+        const existing = rooms.get(join.data.room);
+        if (!existing && rooms.size >= maxRoundRooms) return send(socket, { type: "error", message: "Server is full, try again later." });
+        const occupants = existing ?? new Set<Client>();
+        if (occupants.size >= 2 || [...occupants].some(item => item.seat === join.data.seat)) return send(socket, { type: "error", message: "Seat is already occupied." });
         client.room = join.data.room; client.seat = join.data.seat;
-        const occupants = rooms.get(client.room) ?? new Set<Client>();
-        if ([...occupants].some(item => item.seat === client.seat)) return send(socket, { type: "error", message: "Seat is already occupied." });
         occupants.add(client); rooms.set(client.room, occupants);
         if (occupants.size === 2) { const startedAt = Date.now() + 3000; matches.set(client.room, { startedAt, actions: {} }); broadcast(client.room, { type: "round-start", startedAt }); }
         return;
@@ -132,7 +155,7 @@ function newArenaPlayer(x: number, z: number, yaw: number, score?: Pick<ArenaPla
 function newArenaRoom(map: ArenaMapId, host: WebSocket, guest?: WebSocket) { let roomCode: string; do { roomCode = arenaRoomCode(); } while (arenaRooms.has(roomCode)); const [hostX, hostZ, hostYaw] = arenaLayouts[map].spawns[0], [guestX, guestZ, guestYaw] = arenaLayouts[map].spawns[1]; const room: ArenaRoom = { map, clients: { host, ...(guest ? { guest } : {}) }, reconnectTokens: { host: crypto.randomBytes(24).toString("hex"), ...(guest ? { guest: crypto.randomBytes(24).toString("hex") } : {}) }, disconnectTimers: {}, players: { host: newArenaPlayer(hostX / 8, (1 - hostZ) / 12, hostYaw), guest: newArenaPlayer(guestX / 8, (1 - guestZ) / 12, guestYaw) }, history: [], started: Boolean(guest) }; arenaRooms.set(roomCode, room); return { roomCode, room }; }
 function removeArenaQueue(socket: WebSocket) { const index = arenaQueue.findIndex(entry => entry.socket === socket); if (index >= 0) arenaQueue.splice(index, 1); return index >= 0; }
 function queueMap(first: ArenaMapId | "any", second: ArenaMapId | "any"): ArenaMapId | undefined { if (first === "any" && second === "any") return arenaTick % 3 === 0 ? "iron-yard" : arenaTick % 3 === 1 ? "freight-terminal" : "foundry"; if (first === "any") return second === "any" ? undefined : second; if (second === "any" || first === second) return first; return undefined; }
-function matchArenaQueue() { for (let first = 0; first < arenaQueue.length; first++) for (let second = first + 1; second < arenaQueue.length; second++) { const host = arenaQueue[first], guest = arenaQueue[second]; if (host.socket.readyState !== host.socket.OPEN || guest.socket.readyState !== guest.socket.OPEN) continue; const map = queueMap(host.map, guest.map); if (!map) continue; arenaQueue.splice(second, 1); arenaQueue.splice(first, 1); const { roomCode, room } = newArenaRoom(map, host.socket, guest.socket); arenaAssignments.set(host.socket, { roomCode, seat: "host" }); arenaAssignments.set(guest.socket, { roomCode, seat: "guest" }); arenaSend(host.socket, { type: "joined", room: roomCode, seat: "host", reconnectToken: room.reconnectTokens.host, map, region, tickRate, snapshotRate }); arenaSend(guest.socket, { type: "joined", room: roomCode, seat: "guest", reconnectToken: room.reconnectTokens.guest, map, region, tickRate, snapshotRate }); broadcastArena(room, arenaSnapshot(room)); return matchArenaQueue(); } }
+function matchArenaQueue() { for (let first = 0; first < arenaQueue.length; first++) for (let second = first + 1; second < arenaQueue.length; second++) { const host = arenaQueue[first], guest = arenaQueue[second]; if (host.socket.readyState !== host.socket.OPEN || guest.socket.readyState !== guest.socket.OPEN) continue; const map = queueMap(host.map, guest.map); if (!map || arenaRooms.size >= maxArenaRooms) continue; arenaQueue.splice(second, 1); arenaQueue.splice(first, 1); const { roomCode, room } = newArenaRoom(map, host.socket, guest.socket); arenaAssignments.set(host.socket, { roomCode, seat: "host" }); arenaAssignments.set(guest.socket, { roomCode, seat: "guest" }); arenaSend(host.socket, { type: "joined", room: roomCode, seat: "host", reconnectToken: room.reconnectTokens.host, map, region, tickRate, snapshotRate }); arenaSend(guest.socket, { type: "joined", room: roomCode, seat: "guest", reconnectToken: room.reconnectTokens.guest, map, region, tickRate, snapshotRate }); broadcastArena(room, arenaSnapshot(room)); return matchArenaQueue(); } }
 function clearArenaDisconnect(room: ArenaRoom, seat: ArenaSeat) { const timer = room.disconnectTimers[seat]; if (timer) clearTimeout(timer); delete room.disconnectTimers[seat]; }
 function discardArenaSeat(roomCode: string, room: ArenaRoom, seat: ArenaSeat) { clearArenaDisconnect(room, seat); delete room.clients[seat]; delete room.reconnectTokens[seat]; const rival: ArenaSeat = seat === "host" ? "guest" : "host"; room.started = false; if (room.clients[rival]) broadcastArena(room, { type: "opponent-left", reconnecting: false }); else if (!room.reconnectTokens.host && !room.reconnectTokens.guest) arenaRooms.delete(roomCode); }
 function simulateArenaPlayer(player: ArenaPlayer, now: number, room: ArenaRoom) {
@@ -153,7 +176,7 @@ function simulateArenaPlayer(player: ArenaPlayer, now: number, room: ArenaRoom) 
 function recordHistory(room: ArenaRoom) { room.history.push({ tick: arenaTick, players: { host: { x: room.players.host.x, y: room.players.host.y, z: room.players.host.z, yaw: room.players.host.yaw, pitch: room.players.host.pitch }, guest: { x: room.players.guest.x, y: room.players.guest.y, z: room.players.guest.z, yaw: room.players.guest.yaw, pitch: room.players.guest.pitch } } }); const cutoff = arenaTick - Math.ceil(maxRewindMs * tickRate / 1000) - 2; while (room.history.length && room.history[0].tick < cutoff) room.history.shift(); }
 function rewindTarget(room: ArenaRoom, seat: ArenaSeat, requestedTick: number) { const oldest = Math.max(0, arenaTick - Math.ceil(maxRewindMs * tickRate / 1000)); const wanted = Math.min(arenaTick, Math.max(oldest, requestedTick)); return room.history.reduce((nearest, sample) => Math.abs(sample.tick - wanted) < Math.abs(nearest.tick - wanted) ? sample : nearest, room.history[room.history.length - 1])?.players[seat]; }
 
-const arenaWss = new WebSocketServer({ noServer: true });
+const arenaWss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
 const ironYard = attachIronYard(origins);
 arenaWss.on("connection", (socket, request) => {
   const origin = request.headers.origin;
@@ -176,6 +199,7 @@ arenaWss.on("connection", (socket, request) => {
       if (joining.success) {
         if (roomCode) return arenaSend(socket, { type: "error", message: "Already joined a room." });
         if (joining.data.type === "create") {
+          if (arenaRooms.size >= maxArenaRooms) return arenaSend(socket, { type: "error", message: "Server is full, try again later." });
           const created = newArenaRoom(joining.data.map ?? "iron-yard", socket); roomCode = created.roomCode; seat = "host";
         } else if (joining.data.type === "join") {
           roomCode = joining.data.room; const room = arenaRooms.get(roomCode);
@@ -233,12 +257,25 @@ function arenaStep() {
   lastTickDurationMs = Date.now() - startedAt;
 }
 setInterval(arenaStep, 1_000 / tickRate).unref();
-app.get("/health", (_request, response) => response.json({ status: "ok", region, tickRate, snapshotRate, tick: arenaTick, tickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0), ...ironYard.stats() }));
+app.get("/health", (_request, response) => response.json({ status: "ok", build: "sec-2026-12-11", runTickets: Boolean(runTicketSecret && runTicketSecret.length >= 32), region, tickRate, snapshotRate, tick: arenaTick, tickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0), ...ironYard.stats() }));
 app.get("/v1/status", (_request, response) => response.set("Cache-Control", "no-store").json({ status: "ok", region, tickRate, snapshotRate, maxRewindMs, pingWarnMs, tick: arenaTick, tickLagMs, maxTickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0) }));
+// Per-IP WebSocket caps (Render puts the client address first in X-Forwarded-For) and a heartbeat for the
+// /v1/rounds and /v1/arena sockets (/v1/iy has its own in rooms.ts).
+const connectionsPerIp = new Map<string, number>();
+function clientIp(request: http.IncomingMessage) { const forwarded = request.headers["x-forwarded-for"]; const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim(); return (first || request.socket.remoteAddress || "unknown").slice(0, 64); }
+const alive = new WeakMap<WebSocket, boolean>();
+for (const target of [wss, arenaWss]) target.on("connection", (socket: WebSocket) => { alive.set(socket, true); socket.on("pong", () => alive.set(socket, true)); });
+setInterval(() => { for (const target of [wss, arenaWss]) target.clients.forEach(socket => { if (!alive.get(socket)) return socket.terminate(); alive.set(socket, false); socket.ping(); }); }, 20_000).unref();
 server.on("upgrade", (request, socket, head) => {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
   const target = pathname === "/v1/rounds" ? wss : pathname === "/v1/arena" ? arenaWss : pathname === "/v1/iy" ? ironYard.wss : undefined;
   if (!target) return socket.destroy();
-  target.handleUpgrade(request, socket, head, client => target.emit("connection", client, request));
+  const ip = clientIp(request), open = connectionsPerIp.get(ip) ?? 0;
+  if (open >= maxConnectionsPerIp) { socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n"); return socket.destroy(); }
+  connectionsPerIp.set(ip, open + 1);
+  let released = false;
+  const release = () => { if (released) return; released = true; const left = (connectionsPerIp.get(ip) ?? 1) - 1; if (left > 0) connectionsPerIp.set(ip, left); else connectionsPerIp.delete(ip); };
+  socket.once("close", release);
+  target.handleUpgrade(request, socket, head, client => { client.once("close", release); target.emit("connection", client, request); });
 });
 server.listen(port, "0.0.0.0", () => console.log(`Authority service listening on ${port} (${region}, ${tickRate} Hz)`));

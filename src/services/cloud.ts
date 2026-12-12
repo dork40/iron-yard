@@ -151,6 +151,46 @@ export async function saveCloudProfile(displayName: string, avatarColor: string)
   if (!tableMissing(error) && data) { cloudProfile = data; notify(); }
 }
 
+// ── run tickets ────────────────────────────────────────────────────────────────────────────────
+// Results need a single-use ticket from the game server (HMAC-signed, checked by the DB). Tickets are fetched at run
+// start and must be a few seconds old (ranked: 60 s) when spent. No server / no secret = results stay local only.
+const RANKED_MIN_AGE_S = 60;
+type Ticket = { ticket: string; issuedAt: number };
+const tickets: Ticket[] = [];
+let ticketFetch: Promise<void> | undefined;
+function ticketServers(): string[] {
+  const single = (import.meta.env.VITE_ARENA_SERVER_URL as string | undefined)?.trim();
+  const list = single ? [single] : import.meta.env.PROD ? ["https://high-noon-authority-us-west.onrender.com", "https://high-noon-authority-eu-central.onrender.com"] : [];
+  return list.map(url => { try { const u = new URL(url); u.protocol = u.protocol === "wss:" ? "https:" : u.protocol === "ws:" ? "http:" : u.protocol; u.pathname = "/v1/run-ticket"; u.search = ""; return u.toString(); } catch { return ""; } }).filter(Boolean);
+}
+/** Top the ticket pool up to 3 (call at the start of any run that may post a result). */
+export function armRunTickets() {
+  if (!supabase || !cloud.user() || ticketFetch || tickets.length >= 3) return;
+  ticketFetch = (async () => {
+    for (const url of ticketServers()) {
+      try {
+        while (tickets.length < 3) {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) break;
+          const body = await res.json() as Partial<Ticket>;
+          if (typeof body.ticket !== "string" || typeof body.issuedAt !== "number") break;
+          tickets.push({ ticket: body.ticket, issuedAt: body.issuedAt });
+        }
+        if (tickets.length >= 3) return;
+      } catch { /* try the next server */ }
+    }
+  })().finally(() => { ticketFetch = undefined; });
+}
+/** Oldest ticket at least minAge seconds old (and under 3 h), removed from the pool. */
+function takeTicket(minAge: number) {
+  const now = Date.now() / 1000;
+  for (let i = tickets.length - 1; i >= 0; i--) if (now - tickets[i].issuedAt > 3 * 3600 - 60) tickets.splice(i, 1);
+  const index = tickets.findIndex(t => now - t.issuedAt >= minAge);
+  const found = index >= 0 ? tickets.splice(index, 1)[0].ticket : undefined;
+  armRunTickets();
+  return found;
+}
+
 // ── leaderboards ───────────────────────────────────────────────────────────────────────────────
 const lastSubmit = new Map<string, number>();
 export async function submitScore(mode: BoardMode, value: number) {
@@ -159,8 +199,10 @@ export async function submitScore(mode: BoardMode, value: number) {
   if ((mode === "quick-draw" || mode === "ghost") && value < 100) return;
   const key = mode, now = Date.now();
   if ((lastSubmit.get(key) ?? 0) > now - 10_000) return; // the server enforces the same 10 s window
+  const ticket = takeTicket(3);
+  if (!ticket) return;
   lastSubmit.set(key, now);
-  const { error } = await supabase.rpc("submit_score", { p_mode: mode, p_value: Math.round(value) });
+  const { error } = await supabase.rpc("submit_score", { p_mode: mode, p_value: Math.round(value), p_ticket: ticket });
   tableMissing(error);
 }
 export async function fetchBoard(mode: BoardMode | "daily", period: "all" | "week" | "daily"): Promise<{ rows: BoardRow[]; status: "ok" | "offline" | "missing" }> {
@@ -173,7 +215,9 @@ export async function fetchBoard(mode: BoardMode | "daily", period: "all" | "wee
 }
 export async function submitDaily(mode: string, value: number): Promise<"ok" | "already_played" | "guest" | "offline"> {
   if (!supabase || !cloud.user()) return "guest";
-  const { data, error } = await supabase.rpc("submit_daily", { p_mode: mode, p_value: Math.round(value) });
+  const ticket = takeTicket(3);
+  if (!ticket) return "offline";
+  const { data, error } = await supabase.rpc("submit_daily", { p_mode: mode, p_value: Math.round(value), p_ticket: ticket });
   if (error) { tableMissing(error); return "offline"; }
   const result = data as { ok: boolean; reason?: string } | null;
   return result?.ok ? "ok" : result?.reason === "already_played" ? "already_played" : "offline";
@@ -188,7 +232,9 @@ export async function refreshRating() {
 export async function recordRanked(result: 0 | 0.5 | 1, botRating: number, localNext: RatingRow) {
   write(localRatingKey, JSON.stringify(localNext));
   if (!supabase || !cloud.user() || missingTables) { notify(); return localNext.rating; }
-  const { data, error } = await supabase.rpc("record_ranked_match", { p_result: result, p_bot_rating: botRating });
+  const ticket = takeTicket(RANKED_MIN_AGE_S);
+  if (!ticket) { notify(); return localNext.rating; }
+  const { data, error } = await supabase.rpc("record_ranked_match", { p_result: result, p_bot_rating: botRating, p_ticket: ticket });
   if (tableMissing(error) || error) { notify(); return localNext.rating; }
   const next = (data as { rating?: number } | null)?.rating;
   await refreshRating();
@@ -215,6 +261,7 @@ export function trackVisit(path: string) {
 }
 export function trackGameStart(mode: string) {
   if (!supabase) return;
+  armRunTickets();
   void supabase.rpc("track_game_start", { p_mode: mode }).then(() => undefined, () => undefined);
 }
 export async function adminStats(days = 30): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; reason: string }> {
