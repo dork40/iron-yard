@@ -197,6 +197,8 @@ list.addEventListener('click', e => { const row = e.target.closest('.row'); if (
 $('#close').addEventListener('click', () => sheet.close());
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
 sheet.addEventListener('close', () => {
+  // the browser puts focus back on the row you clicked; drop it so no ring is left behind
+  requestAnimationFrame(() => document.activeElement?.blur?.());
   const t = tabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.tab || 'all';
   history.replaceState(null, '', t === 'all' ? location.pathname : `#${t}s`);
 });
