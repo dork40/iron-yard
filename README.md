@@ -17,12 +17,13 @@ A Wild West browser game of quick-draw duels, plus Iron Yard, a small first-pers
 
 ## Play
 
-Run it locally:
+Run it locally with one command (needs [Node.js](https://nodejs.org/) and git):
 
 ```sh
-npm install
-npm run dev
+git clone https://github.com/dork40/iron-yard.git && cd iron-yard && npm install && npm run dev
 ```
+
+Then open the address it prints (usually http://localhost:5173).
 
 `npm run build` type-checks and makes a production build. Everything single-player, including
 Iron Yard bot matches, works with no server or account.
