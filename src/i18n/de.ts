@@ -291,6 +291,14 @@ const dict: Record<string, string> = {
  "Defeat music": "Niederlagenmusik",
  "Clock ticks": "Uhr tickt",
  "Sound starts after your first click or key press.": "Der Ton startet nach deinem ersten Klick oder Tastendruck.",
- "Sound captions": "Ton-Untertitel"
+ "Sound captions": "Ton-Untertitel",
+ "ACCURACY": "TREFFERQUOTE",
+ "Accuracy": "Trefferquote",
+ "best streak": "beste Serie",
+ "New best!": "Neuer Rekord!",
+ "BEST SCORE": "REKORD",
+ "POINTS": "PUNKTE",
+ "Ricochet": "Querschläger",
+ "Revolver loads": "Revolver wird geladen"
 };
 export default dict;

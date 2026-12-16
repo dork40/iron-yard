@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bottle Shot harness</title>
+<link rel="stylesheet" href="/src/style.css"><link rel="stylesheet" href="/src/social/social.css">
+<style>body{margin:0;padding:12px;background:#120c09}</style></head>
+<body><div id="host" class="sg-root"></div>
+<script type="module">
+  // Dev-only harness for tests/bottle-shot.test.mjs: plays one party Bottle Shot round, records hit events.
+  import { playRound } from "/src/social/minigames.ts";
+  const host = document.querySelector("#host");
+  host.addEventListener("sg:shot", e => { if (e.detail.hit) window.__sgLastHit = true; });
+  addEventListener("pointerdown", () => { window.__downAt = performance.now(); }, true);
+  new MutationObserver(list => { if (list.some(m => [...m.addedNodes].some(n => n.classList?.contains("sg-bottle")))) window.__swapAt = performance.now(); }).observe(host, { subtree: true, childList: true });
+  playRound(host, "bottle-shot", 12345, "TEST").then(r => { window.__sgDone = r; });
+</script></body></html>
