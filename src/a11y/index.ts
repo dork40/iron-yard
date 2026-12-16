@@ -177,7 +177,8 @@ function watchScreens(app: HTMLElement) {
     let next: MusicState = "menu";
     if (app.querySelector(".title-screen")) next = "title";
     else if (app.querySelector("#iy, .arena-loading")) next = "silent";
-    else if (["waiting", "draw", "word"].includes(phase) || app.querySelector(".bottle-game[data-state=waiting], .bottle-game[data-state=playing], .rps-game, .trace-game") ) next = "duel";
+    else if (app.querySelector(".bottle-game[data-state=waiting], .bottle-game[data-state=playing]")) next = "bottles";
+    else if (["waiting", "draw", "word"].includes(phase) || app.querySelector(".rps-game, .trace-game") ) next = "duel";
     setMusic(next);
   };
   new MutationObserver(decide).observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-phase", "data-result", "data-outcome", "data-state"] });

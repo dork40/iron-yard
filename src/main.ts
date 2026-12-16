@@ -22,8 +22,9 @@ function loadArena() {
 import { multiplayer } from "./services/multiplayer";
 import { authority } from "./services/authority";
 import { westernScene } from "./ui/scene";
-import { bottleSvg, glyph, hint, logo, modeIcon, rpsIcons, soundIcon, star } from "./ui/hud";
+import { glyph, hint, logo, modeIcon, rpsIcons, soundIcon, star } from "./ui/hud";
 import { flash, gunshotJuice, popText, sfx, shake, shatter } from "./ui/fx";
+import { bestScore, bindParallax, bottleArt, bottleColor, glassBurst, holeAt, holesHtml, missMark, muzzle, pickBottle, rangeBackdrop, saveBest, snapshot, type BottleKindName, type Drawn } from "./ui/bottle-art";
 import { initSiteSettings } from "./a11y";
 import { t } from "./i18n";
 import { onPad, onPadConnection, onPadFrame, padState, type PadButton } from "./input/gamepad";
@@ -32,7 +33,7 @@ import { mountSiteExtras } from "./ui/whatsnew";
 import type { AiDifficulty, DuelResult, DirectGameMode, GameMode, LocalModeStats, MultiplayerGameMode, MultiplayerRound, PlayerProfile, Room, Round, RpsChoice } from "./types";
 
 type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile" | "leaderboard" | "daily" | "stats";
-const appVersion = "6.1.0";
+const appVersion = "6.1.1";
 initErrorReporting(appVersion);
 registerServiceWorker();
 const root = document.querySelector<HTMLDivElement>("#app")!;
@@ -84,6 +85,15 @@ let crosshair = { x: -1, y: -1 };
 let trailArmed = false;
 let resultShownAt = 0;
 let lastBottleCount = 0;
+// Bottle Shot round stats (display only: scoring stays identical for AI, daily and online parity).
+let bottleShots = 0, bottleGood = 0, bottleStreak = 0, bottleBestStreak = 0, bottleNewBest = false;
+let bottleHoles: { x: number; y: number; r: number }[] = [];
+// Bottles that were on screen just before the last wave swap: a shot fired at them within the grace window still counts.
+let bottlePrevDrawn: Drawn[] = [];
+let bottleSwapAt = 0;
+const bottleGraceMs = 220;
+function resetBottleStats() { bottleShots = 0; bottleGood = 0; bottleStreak = 0; bottleBestStreak = 0; bottleNewBest = false; bottleHoles = []; bottlePrevDrawn = []; }
+const bottleAccuracy = () => bottleShots ? Math.round(bottleGood / bottleShots * 100) : 0;
 
 let dailyActive = false;
 let dailyNotice = "";
@@ -323,11 +333,16 @@ function bottleShotView(seed: number, startAt: number | undefined, endAt: number
   const bottles = !waiting && !ended && waveIndex >= 0 ? createBottleSchedule(seed).slice(waveIndex * bottlesPerWave, (waveIndex + 1) * bottlesPerWave) : [];
   const seconds = endAt ? Math.max(0, Math.ceil((endAt - now) / 1000)) : 30;
   const seriesControl = title.startsWith("LIVE") && multiplayerRoom?.mode === "showdown-series" && result ? multiplayerRoom.roundState.round?.winner === "tie" ? " Tie round: the host retains control for the replay." : canStartMultiplayerRound() ? " You won the prior round, so you control the next round." : " The prior-round winner controls the next round." : "";
-  const prompt = result ? `You scored ${score}; ${opponentScore === undefined ? "Ash" : "your rival"} scored ${opponentScore ?? 0}.${seriesControl}` : waiting ? "Get set. Bottles go up on the bell." : ended ? (submitted ? "Score sent. Waiting for the host to settle the round." : "Time. Counting bottles.") : startAt === undefined ? "Green and blue +10. Red bottles and wild shots −10. Thirty seconds." : "";
-  const bottleButtons = bottles.filter(target => !bottleHitIds.has(target.id)).map(target => `<button class="bottle bottle-${target.kind}" data-bottle-id="${target.id}" style="left:${target.x}%;top:${target.y}%" aria-label="Shoot ${target.kind} bottle">${bottleSvg(target.kind)}</button>`).join("");
+  const prompt = result ? `You scored ${score}; ${opponentScore === undefined ? "Ash" : "your rival"} scored ${opponentScore ?? 0}. ${t("Accuracy")} ${bottleAccuracy()}% · ${t("best streak")} ${bottleBestStreak}.${bottleNewBest ? ` ${t("New best!")}` : ""}${seriesControl}` : waiting ? "Get set. Bottles go up on the bell." : ended ? (submitted ? "Score sent. Waiting for the host to settle the round." : "Time. Counting bottles.") : startAt === undefined ? "Green and blue +10. Red bottles and wild shots −10. Thirty seconds." : "";
+  const bottleButtons = bottles.filter(target => !bottleHitIds.has(target.id)).map(target => `<button class="bottle bottle-${target.kind}" data-bottle-id="${target.id}" style="left:${target.x}%;top:${target.y}%" aria-label="Shoot ${target.kind} bottle">${bottleArt(target.kind as BottleKindName, target.id)}</button>`).join("");
+  const live = title.startsWith("LIVE");
+  const best = bestScore();
+  // The old DOM is still on screen here: remember the bottles the player could see before this wave replaces them.
+  const oldRange = root.querySelector<HTMLElement>(".bottle-range[data-wave]");
+  if (oldRange && oldRange.dataset.wave !== String(waveIndex)) { bottlePrevDrawn = snapshot(oldRange, "[data-bottle-id]:not(.is-hit)"); bottleSwapAt = performance.now(); }
   const count = waiting && startAt ? Math.ceil((startAt - now) / 1000) : 0;
   const timePct = endAt && startAt ? Math.max(0, Math.min(100, (endAt - Math.max(now, startAt)) / (endAt - startAt) * 100)) : 100;
-  return layout(`<section class="bottle-game game-card" data-state="${result ? "result" : waiting ? "waiting" : ended ? "ended" : startAt === undefined ? "menu" : "playing"}"><div class="game-head"><p class="eyebrow">${title}</p><h1>${result ?? (waiting ? "GET READY" : ended ? "TIME" : "BOTTLE SHOT")}</h1>${prompt ? `<p class="game-prompt">${prompt}</p>` : ""}</div><div class="bottle-stats"><span class="stat-time"><b>${seconds}</b>SEC</span><span class="stat-score"><b>${score}</b>SCORE</span>${opponentScore !== undefined ? `<span><b>${opponentScore}</b>${title.startsWith("LIVE") ? "RIVAL" : "ASH"}</span>` : ""}<i class="time-bar" style="--pct:${timePct}%"></i></div><div class="bottle-range" aria-live="polite"><div class="fence"></div>${bottleButtons}${count ? `<div class="countdown" aria-live="assertive">${count}</div>` : ""}</div><div class="dock"><p class="trace-hint">${hint("CLICK A BOTTLE · MISSES COST 10", "TAP A BOTTLE · MISSES COST 10", `${glyph("rs")} OR ${glyph("ls")} AIM · ${glyph("a")} / ${glyph("rt")} FIRE`)}</p>${startAt === undefined ? `<button id="shot-button" class="primary big" data-autofocus>START BOTTLE SHOT</button>` : result ? `<div class="duel-actions">${title.startsWith("LIVE") && canStartMultiplayerRound() ? `<button id="next-round" class="primary">NEXT ROUND</button>` : ""}${title.startsWith("LIVE") ? `<button id="leave-duel" class="outline">LEAVE ROOM</button>` : ""}</div>` : ""}${fullscreenButton()}</div></section>`);
+  return layout(`<section class="bottle-game game-card" data-state="${result ? "result" : waiting ? "waiting" : ended ? "ended" : startAt === undefined ? "menu" : "playing"}"><div class="game-head"><p class="eyebrow">${title}</p><h1>${result ?? (waiting ? "GET READY" : ended ? "TIME" : "BOTTLE SHOT")}</h1>${prompt ? `<p class="game-prompt">${prompt}</p>` : ""}</div><div class="bottle-stats"><span class="stat-time"><b>${seconds}</b>SEC</span><span class="stat-score"><b>${score}</b>SCORE</span><span class="stat-streak${bottleStreak >= 3 ? " hot" : ""}"><b>${bottleStreak}</b>STREAK</span><span class="stat-acc"><b>${bottleAccuracy()}%</b>ACCURACY</span>${live ? "" : `<span class="stat-best${bottleNewBest ? " hot" : ""}"><b>${Math.max(best, 0)}</b>BEST SCORE</span>`}${opponentScore !== undefined ? `<span><b>${opponentScore}</b>${title.startsWith("LIVE") ? "RIVAL" : "ASH"}</span>` : ""}<i class="time-bar" style="--pct:${timePct}%"></i></div><div class="bottle-range" data-wave="${waveIndex}" aria-live="polite">${rangeBackdrop().replace('<div class="br-holes" aria-hidden="true"></div>', `<div class="br-holes" aria-hidden="true">${holesHtml(bottleHoles)}</div>`)}${bottleButtons}${count ? `<div class="countdown" aria-live="assertive">${count}</div>` : ""}</div><div class="dock"><p class="trace-hint">${hint("CLICK A BOTTLE · MISSES COST 10", "TAP A BOTTLE · MISSES COST 10", `${glyph("rs")} OR ${glyph("ls")} AIM · ${glyph("a")} / ${glyph("rt")} FIRE`)}</p>${startAt === undefined ? `<button id="shot-button" class="primary big" data-autofocus>START BOTTLE SHOT</button>` : result ? `<div class="duel-actions">${title.startsWith("LIVE") && canStartMultiplayerRound() ? `<button id="next-round" class="primary">NEXT ROUND</button>` : ""}${title.startsWith("LIVE") ? `<button id="leave-duel" class="outline">LEAVE ROOM</button>` : ""}</div>` : ""}${fullscreenButton()}</div></section>`);
 }
 
 function duelStage(options: { phase: string; outcome?: string; ghost?: boolean; eyebrow: string; label: string; prompt: string; extras?: string; action: string }) {
@@ -528,10 +543,9 @@ function render() {
   root.querySelectorAll<HTMLElement>("[data-ai-difficulty]").forEach(button => button.addEventListener("click", () => { aiDifficulty = button.dataset.aiDifficulty as AiDifficulty; render(); }));
   root.querySelector("#start-ai-duel")?.addEventListener("click", () => nav("game"));
   root.querySelector("#shot-button")?.addEventListener("click", () => takeAction(!mobileQuickDrawWaiting()));
-  root.querySelector(".bottle-range")?.addEventListener("click", event => {
-    if (!(event.target instanceof Element) || !event.target.closest("[data-bottle-id]")) { const e = event as MouseEvent; missFx(e.clientX, e.clientY); shootBottleMiss(); }
-  });
-  root.querySelectorAll<HTMLButtonElement>("[data-bottle-id]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); hitBottle(button); }));
+  // Mouse/touch shots are handled on pointerdown by the persistent listener below; click only serves keyboard activation.
+  root.querySelectorAll<HTMLButtonElement>("[data-bottle-id]").forEach(button => button.addEventListener("click", event => { event.stopPropagation(); if (event.detail !== 0) return; const r = button.getBoundingClientRect(); fireBottleShot(r.left + r.width / 2, r.top + r.height / 2, false); }));
+  const bottleRange = root.querySelector<HTMLElement>(".bottle-range"); if (bottleRange) bindParallax(bottleRange);
   root.querySelector<HTMLFormElement>("#word-form")?.addEventListener("submit", event => { event.preventDefault(); submitWord(); });
   root.querySelector("#create-room")?.addEventListener("click", () => void createRoom());
   root.querySelector("#join-room")?.addEventListener("click", () => void joinRoom());
@@ -851,11 +865,11 @@ function syncMultiplayerRound(shared: MultiplayerRound) {
     return;
   }
   if ((shared.gameMode ?? multiplayerRoom?.mode) === "bottle-shot" && shared.endAt) {
-    if (bottleRoundId !== shared.id) { bottleRoundId = shared.id; bottleScoreTotal = 0; bottleHitIds = new Set(); }
+    if (bottleRoundId !== shared.id) { bottleRoundId = shared.id; bottleScoreTotal = 0; bottleHitIds = new Set(); resetBottleStats(); }
     const refresh = () => {
-      if (page === "game" && !shared.winner) render();
+      if (page === "game" && !shared.winner) bottleSync();
       if (Date.now() >= Date.parse(shared.endAt!)) { void submitBottleScore(); return; }
-      drawTimer = window.setTimeout(refresh, 250);
+      drawTimer = window.setTimeout(refresh, bottleNextTick(Date.parse(shared.startAt)));
     };
     drawTimer = window.setTimeout(refresh, Math.max(0, Date.parse(shared.startAt) - Date.now()));
     return;
@@ -968,35 +982,44 @@ async function submitTrailScore(result: { score: number; progress: number; accur
 }
 
 function shootBottle(id: number) {
-  if (!bottleShotReady()) return;
   const live = multiplayerRoom?.status === "playing";
   const seed = live ? multiplayerRoom!.roundState.round!.targetSeed! : round.mode === "bottle-shot" ? round.targetSeed : 0;
   const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt! : 0;
   const endAt = live ? Date.parse(multiplayerRoom!.roundState.round!.endAt!) : round.mode === "bottle-shot" ? round.endAt! : 0;
-  const activeWave = Math.floor((Date.now() - startAt) / bottleTargetMs);
+  const now = Date.now();
+  const activeWave = Math.floor((now - startAt) / bottleTargetMs);
   const firstActiveId = activeWave * bottlesPerWave;
-  if (Date.now() < startAt || Date.now() >= endAt || id < firstActiveId || id >= firstActiveId + bottlesPerWave || bottleHitIds.has(id)) return;
+  // Bottles from the wave that just left the screen still count for a moment: the player saw and shot them.
+  // Measured from when the swap was drawn (timers can fire late on a busy phone), not from the scheduled wave edge.
+  const inGrace = (performance.now() - bottleSwapAt < bottleGraceMs || now - (startAt + activeWave * bottleTargetMs) < bottleGraceMs) && id >= firstActiveId - bottlesPerWave && id < firstActiveId;
+  if (now < startAt || now >= endAt + bottleGraceMs || (!inGrace && (id < firstActiveId || id >= firstActiveId + bottlesPerWave)) || bottleHitIds.has(id)) return false;
   const target = createBottleSchedule(seed)[id];
-  if (!target) return;
+  if (!target) return false;
+  if (!bottleShotReady()) return false;
   bottleHitIds.add(id);
+  bottleShots++;
+  if (target.kind === "red") bottleStreak = 0; else { bottleGood++; bottleStreak++; bottleBestStreak = Math.max(bottleBestStreak, bottleStreak); }
   bottleScoreTotal += target.kind === "red" ? redBottlePenalty : bottleScore(target.kind);
   if (live) multiplayer.sendLiveAction({ roundId: multiplayerRoom!.roundState.round!.id, reactionMs: 0, falseStart: false, payload: { score: bottleScoreTotal } });
   playSound(target.kind === "red" ? "negative" : "bottle");
   if (!live && round.mode === "bottle-shot") round = { ...round, playerScore: bottleScoreTotal };
-  render();
+  bottleSync();
+  return true;
 }
 
 function shootBottleMiss() {
-  if (!bottleShotReady()) return;
   const live = multiplayerRoom?.status === "playing";
   const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt! : 0;
   const endAt = live ? Date.parse(multiplayerRoom!.roundState.round!.endAt!) : round.mode === "bottle-shot" ? round.endAt! : 0;
-  if (Date.now() < startAt || Date.now() >= endAt) return;
+  if (Date.now() < startAt || Date.now() >= endAt) return false;
+  if (!bottleShotReady()) return false;
+  bottleShots++; bottleStreak = 0;
   bottleScoreTotal += bottleMissPenalty;
   if (live) multiplayer.sendLiveAction({ roundId: multiplayerRoom!.roundState.round!.id, reactionMs: 0, falseStart: false, payload: { score: bottleScoreTotal } });
   playSound("negative");
   if (!live && round.mode === "bottle-shot") round = { ...round, playerScore: bottleScoreTotal };
-  render();
+  bottleSync();
+  return true;
 }
 
 async function submitBottleScore() {
@@ -1038,13 +1061,13 @@ function beginRound() {
   if (selectedMode === "bottle-shot") {
     // A three-second on-screen countdown before the first wave.
     const startAt = Date.now() + 3_000;
-    bottleScoreTotal = 0; bottleHitIds = new Set(); lastBottleCount = 0; crosshair = { x: -1, y: -1 };
+    bottleScoreTotal = 0; bottleHitIds = new Set(); lastBottleCount = 0; crosshair = { x: -1, y: -1 }; resetBottleStats(); sfx("reload");
     round = { number: round.number + 1, mode: "bottle-shot", phase: "playing", targetSeed: dailyActive ? dailySeed() : crypto.getRandomValues(new Uint32Array(1))[0]!, startAt, endAt: startAt + bottleRoundMs, playerScore: 0 };
     const refresh = () => {
       if (round.mode !== "bottle-shot" || round.phase !== "playing") return;
       if (Date.now() >= round.endAt!) { finishBottleRound(); return; }
       bottleTick(round.startAt!);
-      render(); drawTimer = window.setTimeout(refresh, 250);
+      bottleSync(); drawTimer = window.setTimeout(refresh, bottleNextTick(round.startAt!));
     };
     bottleTick(startAt);
     render(); drawTimer = window.setTimeout(refresh, 250);
@@ -1154,6 +1177,7 @@ function finishBottleRound() {
   recordResult("bottle-shot", won ? "win" : "loss");
   void submitScore("bottle-shot", bottleScoreTotal);
   if (dailyActive) completeDaily("bottle-shot", bottleScoreTotal);
+  bottleNewBest = saveBest(bottleScoreTotal);
   if (mode === "showdown-series") { if (won) seriesPlayerWins++; else seriesOpponentWins++; }
   saveStats();
   round = { ...round, phase: "result", playerScore: bottleScoreTotal, result: { outcome: won ? "win" : "loss", opponentReactionMs: opponentScore, message: won ? "You cleared the range." : "Ash cleared more bottles." } };
@@ -1335,23 +1359,78 @@ function bottleTick(startAt: number) {
   if (count <= 0 && lastBottleCount > 0) sfx("bell");
   lastBottleCount = Math.max(0, count);
 }
-function hitBottle(button: HTMLElement) {
-  const id = Number(button.dataset.bottleId);
-  const rect = button.getBoundingClientRect();
-  const before = bottleScoreTotal;
-  shootBottle(id);
-  if (bottleScoreTotal === before) return;
-  const good = bottleScoreTotal > before;
-  const kind = button.classList.contains("bottle-blue") ? "#6f9fd6" : button.classList.contains("bottle-red") ? "#d0503e" : "#7fb86a";
-  sfx("gunshot"); sfx("glass"); shatter(rect.left + rect.width / 2, rect.top + rect.height / 2, kind); popText(rect.left + rect.width / 2, rect.top, good ? "+10" : "−10", good ? "good" : "bad"); shake(root, good ? 3 : 6);
+// ---------- Bottle Shot input ----------
+// Shots resolve on pointerdown against the bottles' live layout (see ui/bottle-art.ts). The old version waited for
+// `click`, which never fires when the 250 ms re-render replaces the button between press and release.
+function fireBottleShot(x: number, y: number, touch: boolean) {
+  const range = root.querySelector<HTMLElement>(".bottle-range");
+  if (!range || !root.querySelector('.bottle-game[data-state="playing"]')) return;
+  const current = snapshot(range, "[data-bottle-id]:not(.is-hit)");
+  // Right after a wave swap the player is still shooting what they saw: nobody reacts to a new bottle in <150 ms.
+  const sinceSwap = performance.now() - bottleSwapAt;
+  const old = sinceSwap < bottleGraceMs ? pickBottle(bottlePrevDrawn.filter(b => !bottleHitIds.has(b.id)), x, y, touch) : undefined;
+  const fresh = pickBottle(current, x, y, touch);
+  const target = sinceSwap < 150 ? old ?? fresh : fresh ?? old;
+  muzzle(x, y);
+  if (target) {
+    const before = bottleScoreTotal;
+    const kind = (target.el.className.match(/bottle-(green|blue|red)/)?.[1] ?? "green") as BottleKindName;
+    const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
+    if (!shootBottle(target.id)) return;
+    target.el.classList.add("is-hit");
+    const good = bottleScoreTotal > before;
+    sfx("gunshot"); sfx("glass"); glassBurst(cx, cy, bottleColor[kind]);
+    popText(cx, target.top, good ? (bottleStreak >= 3 ? `+10 · ${bottleStreak}×` : "+10") : `${redBottlePenalty}`, good ? "good" : "bad");
+    shake(root, good ? 3 : 7);
+    try { navigator.vibrate?.(good ? 15 : 35); } catch { /* optional */ }
+    return;
+  }
+  const rr = range.getBoundingClientRect(); if (x < rr.left || x > rr.right || y < rr.top || y > rr.bottom) return;
+  if (!shootBottleMiss()) return;
+  missFx(range, x, y);
 }
-function missFx(x: number, y: number) {
+function missFx(range: HTMLElement, x: number, y: number) {
+  bottleHoles.push(holeAt(range, x, y)); if (bottleHoles.length > 16) bottleHoles.shift();
+  missMark(range, x, y);
+  sfx("gunshot"); if (bottleShots % 2) sfx("ricochet"); popText(x, y, "MISS −10", "bad"); shake(root, 4);
+}
+/** Next refresh: every 250 ms, but always right on a wave change so new bottles appear on time. */
+function bottleNextTick(startAt: number) {
+  const now = Date.now(); if (now < startAt) return Math.min(250, startAt - now + 5);
+  const toWave = bottleTargetMs - ((now - startAt) % bottleTargetMs);
+  return Math.max(16, Math.min(250, toWave + 5));
+}
+/** Updates the running Bottle Shot screen in place; only a new wave/state does a full render. Keeps bottle DOM stable
+ *  (no restarted animations, no lost presses) and keeps phones at 60 fps. */
+function bottleSync() {
+  const game = root.querySelector<HTMLElement>(".bottle-game");
+  const range = game?.querySelector<HTMLElement>(".bottle-range");
+  if (page !== "game" || !game || !range) { render(); return; }
   const live = multiplayerRoom?.status === "playing";
-  const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt ?? 0 : 0;
-  const endAt = live ? Date.parse(multiplayerRoom!.roundState.round!.endAt ?? "0") : round.mode === "bottle-shot" ? round.endAt ?? 0 : 0;
-  if (Date.now() < startAt || Date.now() >= endAt) return;
-  sfx("gunshot"); popText(x, y, "MISS −10", "bad"); shake(root, 4);
+  const startAt = live ? Date.parse(multiplayerRoom!.roundState.round!.startAt) : round.mode === "bottle-shot" ? round.startAt : undefined;
+  const endAt = live ? Date.parse(multiplayerRoom!.roundState.round!.endAt ?? "0") : round.mode === "bottle-shot" ? round.endAt : undefined;
+  if (startAt === undefined || endAt === undefined) { render(); return; }
+  const now = Date.now();
+  const state = now < startAt ? "waiting" : now >= endAt ? "ended" : "playing";
+  const wave = now < startAt ? -1 : Math.floor((now - startAt) / bottleTargetMs);
+  if (game.dataset.state !== state || (state === "playing" && range.dataset.wave !== String(wave)) || (state === "waiting" && range.querySelector(".countdown")?.textContent !== String(Math.ceil((startAt - now) / 1000)))) {
+    render(); return;
+  }
+  const set = (sel: string, text: string) => { const el = game.querySelector(sel); if (el && el.textContent !== text) el.textContent = text; };
+  set(".stat-time b", String(Math.max(0, Math.ceil((endAt - now) / 1000))));
+  set(".stat-score b", String(bottleScoreTotal));
+  set(".stat-streak b", String(bottleStreak)); game.querySelector(".stat-streak")?.classList.toggle("hot", bottleStreak >= 3);
+  set(".stat-acc b", `${bottleAccuracy()}%`);
+  game.querySelector<HTMLElement>(".time-bar")?.style.setProperty("--pct", `${Math.max(0, Math.min(100, (endAt - Math.max(now, startAt)) / (endAt - startAt) * 100))}%`);
+  game.querySelectorAll<HTMLElement>("[data-bottle-id].is-hit").forEach(el => { if (!el.dataset.gone) { el.dataset.gone = "1"; window.setTimeout(() => el.remove(), 60); } });
 }
+// One persistent listener (the #app root survives re-renders), so a press is never lost to a DOM swap.
+root.addEventListener("pointerdown", event => {
+  if (!(event.target instanceof Element) || !event.target.closest(".bottle-range")) return;
+  if (event.button !== 0 && event.pointerType === "mouse") return;
+  event.preventDefault(); // no focus ring, no synthetic click, no double-tap zoom
+  fireBottleShot(event.clientX, event.clientY, event.pointerType !== "mouse");
+});
 
 // ---------- Focus handling (survives the frequent full re-renders) ----------
 const focusAttributes = ["data-mode", "data-page", "data-rps-choice", "data-ai-difficulty", "data-word-choice", "data-queue"];
@@ -1454,10 +1533,7 @@ function shootAtCrosshair() {
   const range = root.querySelector<HTMLElement>(".bottle-range");
   if (!range) return;
   ensureCrosshair(range);
-  const hit = document.elementFromPoint(crosshair.x, crosshair.y);
-  const bottle = hit?.closest<HTMLElement>("[data-bottle-id]");
-  if (bottle) { hitBottle(bottle); return; }
-  if (hit && range.contains(hit)) { missFx(crosshair.x, crosshair.y); shootBottleMiss(); }
+  fireBottleShot(crosshair.x, crosshair.y, false);
 }
 function crosshairElement() {
   let element = document.querySelector<HTMLElement>("#pad-crosshair");

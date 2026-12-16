@@ -4,6 +4,19 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.1.1",
+    date: "2026-12-15",
+    title: "Bottle Shot, fixed and rebuilt",
+    sections: [
+      { heading: "Bottle Shot", items: [
+        "Fixed shots at bottles that sometimes didn't count (mostly taps and quick clicks, and shots right as a new wave went up).",
+        "New range: hand-drawn bottles on three shelves, a sundown town behind the fence, glass that really shatters, bullet holes and dust on a miss.",
+        "Streak, accuracy and your best score on screen; slightly more forgiving hitboxes, especially on phones.",
+        "Its own saloon tune, plus ricochet and reload sounds.",
+      ] },
+    ],
+  },
+  {
     version: "6.1.0",
     date: "2026-11-30",
     title: "Iron Yard, accounts and leaderboards",
