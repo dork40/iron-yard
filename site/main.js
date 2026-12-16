@@ -134,7 +134,7 @@ function render(tab) {
           <span class="cat">${CAT[p.cat]}</span>
           <span class="star" data-repo="${p.repo || ''}">${p.repo && stars[p.repo] ? '★ ' + stars[p.repo] : ''}</span>
         </span>
-        ${p.shots ? `<img class="thumb" src="img/${p.shots[0]}.webp" alt="" loading="lazy">` : ''}
+        ${p.shots ? `<img class="thumb" src="img/${p.shots[0]}.webp" srcset="img/t/${p.shots[0]}.webp 640w, img/${p.shots[0]}.webp 1600w" sizes="(max-width: 900px) calc(100vw - 90px), 1px" alt="" loading="lazy" decoding="async">` : ''}
       </button>
     </li>`).join('');
   $('#count').textContent = `${items.length} ${items.length === 1 ? 'thing' : 'things'} · ranked by GitHub stars`;

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build && node tools/place-site.mjs",
     "preview": "vite preview",
-    "test": "node tests/bottle-shot.test.mjs"
+    "test": "node tests/site.test.mjs && node tests/bottle-shot.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.180.0",
+    "puppeteer-core": "^26.2.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
   }
