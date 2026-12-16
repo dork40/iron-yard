@@ -39,14 +39,18 @@ function firstPad() {
 
 function emit(button: PadButton, repeat: boolean) { handlers.forEach(handler => handler(button, repeat)); }
 
+// The loop only runs while a pad is connected; with no pad the page does no per-frame work here.
+let looping = false;
+function wake() { if (!looping) { looping = true; last = 0; requestAnimationFrame(poll); } }
+
 function poll(now: number) {
-  requestAnimationFrame(poll);
   const dt = last ? Math.min(.1, (now - last) / 1000) : 0;
   last = now;
   const pad = firstPad();
   const connected = Boolean(pad);
   if (connected !== state.connected) { state.connected = connected; connectionHandlers.forEach(handler => handler(connected)); }
-  if (!pad) { previous = new Set(); state.held.clear(); return; }
+  if (!pad) { previous = new Set(); state.held.clear(); looping = false; return; }
+  requestAnimationFrame(poll);
   const held = new Set<PadButton>();
   pad.buttons.forEach((button, index) => {
     const name = buttonOrder[index];
@@ -74,5 +78,7 @@ function poll(now: number) {
 function start() {
   if (started || typeof window === "undefined") return;
   started = true;
-  requestAnimationFrame(poll);
+  window.addEventListener("gamepadconnected", wake);
+  // A pad may already be exposed (e.g. after a reload), so check once.
+  if (firstPad()) wake();
 }
