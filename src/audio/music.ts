@@ -3,7 +3,7 @@
 // States crossfade: title theme, menu, tense duel loop; victory/defeat stings are one-shots.
 import { ambienceGain, audioSettings, musicGain } from "./mixer";
 
-export type MusicState = "title" | "menu" | "duel" | "result" | "silent";
+export type MusicState = "title" | "menu" | "duel" | "bottles" | "result" | "silent";
 type Layer = { state: MusicState; music: GainNode; amb: GainNode; next: number; step: number; sources: (AudioScheduledSourceNode)[]; tick: (layer: Layer, until: number) => void; dead?: boolean };
 
 let ctx: AudioContext | undefined;
@@ -89,7 +89,7 @@ function wind(layer: Layer, dest: AudioNode, vol: number) {
 function track(layer: Layer, s: AudioScheduledSourceNode) { layer.sources.push(s); s.onended = () => { const i = layer.sources.indexOf(s); if (i >= 0) layer.sources.splice(i, 1); }; }
 
 // ---------- music files (composed in LMMS: assets/music/*.mmp, rendered to public/audio/*.ogg) ----------
-type Track = "title" | "menu" | "duel" | "victory" | "defeat";
+type Track = "title" | "menu" | "duel" | "bottles" | "victory" | "defeat";
 const buffers = new Map<Track, Promise<AudioBuffer | undefined>>();
 function loadTrack(name: Track) {
   let p = buffers.get(name);
@@ -113,6 +113,8 @@ function makeLayer(state: MusicState): Layer {
   if (state === "title") { playBuffer(layer, "title", true); ambience(layer, .035, false); }
   else if (state === "menu") { playBuffer(layer, "menu", true); ambience(layer, .09, true); }
   else if (state === "duel") { playBuffer(layer, "duel", true); ambience(layer, .04, false); }
+  // Bottle Shot loop ("Tin Cups on the Rail", 177 KB) is fetched lazily the first time the range opens.
+  else if (state === "bottles") { playBuffer(layer, "bottles", true); ambience(layer, .03, false); }
   else if (state === "result") ambience(layer, .05, false);
   return layer;
 }

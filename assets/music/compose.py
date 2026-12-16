@@ -165,6 +165,47 @@ def menu():
     ]
     return bpm, bars, project(bpm, t)
 
+# ---------------------------------------------------------------- Bottle Shot loop: "Tin Cups on the Rail"
+def bottles():
+    """Up-tempo saloon shuffle in G: boom-chick guitar, walking pizzicato bass, woodblock + shaker, flute hook."""
+    bpm, bars = 120, 8
+    prog = [("G2", "B3", "D4", "G4"), ("G2", "B3", "D4", "G4"), ("C3", "C4", "E4", "G4"), ("G2", "B3", "D4", "G4"),
+            ("D3", "A3", "D4", "F#4"), ("C3", "C4", "E4", "G4"), ("D3", "A3", "C4", "F#4"), ("G2", "B3", "D4", "G4")]
+    guitar, bass, wood, shaker, kick, flute = [], [], [], [], [], []
+    for b, ch in enumerate(prog):
+        keys = [n(x) for x in ch]
+        root, fifth = keys[0], keys[0] + 7
+        for beat in range(4):
+            t = b * BAR + beat * Q
+            if beat % 2 == 0:  # boom: alternating bass
+                guitar.append((t, root if beat == 0 else fifth - 12, Q, 84, -12))
+                kick.append((t, 57, E, 58 if beat == 0 else 44, 0))
+            else:  # chick: short strum, swung upstroke
+                for j, k in enumerate(keys[1:]): guitar.append((t + j * 2, k, E, 60, 12))
+                guitar.append((t + E + 6, keys[3], E // 2, 40, 12))
+                wood.append((t, 57, E, 38, -25))
+            # walking pizz bass one octave up for clarity
+            walk = [root, root + 4, fifth, root + 9][beat] if b % 2 else [root, root + 2, root + 4, fifth][beat]
+            bass.append((t, walk + 12, Q - 6, 62, -5))
+        for i in range(8): shaker.append((b * BAR + i * E + (6 if i % 2 else 0), 57, E, 22 if i % 2 else 32, 25))
+    # original flute hook, two phrases (question / answer)
+    mel = [(0, 0, "D5", 2), (0, 2, "B4", 1), (0, 3, "D5", 1), (0, 4, "G5", 3), (1, 0, "E5", 2), (1, 2, "D5", 2), (1, 4, "B4", 4),
+           (2, 0, "C5", 2), (2, 2, "E5", 2), (2, 4, "G5", 2), (2, 6, "E5", 2), (3, 0, "D5", 6),
+           (4, 0, "F#5", 2), (4, 2, "E5", 1), (4, 3, "D5", 1), (4, 4, "A4", 4), (5, 0, "E5", 2), (5, 2, "G5", 2), (5, 4, "E5", 2), (5, 6, "C5", 2),
+           (6, 0, "D5", 2), (6, 2, "C5", 2), (6, 4, "A4", 2), (6, 6, "F#4", 2), (7, 0, "G4", 6)]
+    for bar, off, k, l in mel:
+        t = bar * BAR + off * E + (6 if off % 2 else 0)
+        flute.append((t, n(k), l * E - 4, 66, 6))
+    t = [
+        track("Boom-chick guitar", "guitar", twice(guitar, bars), 72, 0, [reverb(.6, 8000, .6)], length=2 * bars * BAR),
+        track("Walking pizz bass", "pizz", twice(bass, bars), 60, -5, [reverb(.5, 6000, .4)], length=2 * bars * BAR),
+        track("Flute hook", "flute", twice(flute, bars), 48, 6, [delay(.25, .2, .25), reverb(.75, 9000, .7)], env=True, att=.03, rel=.25, length=2 * bars * BAR),
+        track("Woodblock", "wood", twice(wood, bars), 34, -25, [reverb(.5, 7000, .4)], length=2 * bars * BAR),
+        track("Shaker", "shaker", twice(shaker, bars), 30, 25, length=2 * bars * BAR),
+        track("Soft kick", "kick", twice(kick, bars), 38, 0, length=2 * bars * BAR),
+    ]
+    return bpm, bars, project(bpm, t)
+
 # ---------------------------------------------------------------- Stings
 def victory():
     bpm = 96
@@ -193,7 +234,7 @@ def defeat():
 if __name__ == "__main__":
     import json
     meta = {}
-    for name, fn in [("title", title), ("duel", duel), ("menu", menu), ("victory", victory), ("defeat", defeat)]:
+    for name, fn in [("title", title), ("duel", duel), ("menu", menu), ("bottles", bottles), ("victory", victory), ("defeat", defeat)]:
         bpm, bars, xml = fn()
         (OUT / f"{name}.mmp").write_text(xml)
         meta[name] = {"bpm": bpm, "bars": bars, "loopSeconds": round(bars * 4 * 60 / bpm, 6) if bars else None}

@@ -2,6 +2,9 @@
 import { bottleMissPenalty, bottleScore, bottleTargetMs, bottlesPerWave, createBottleSchedule } from "../game/rules";
 import { createTrail, scoreTrail, type TrailPoint } from "../game/trail";
 import { mulberry32, seededBetween } from "../services/daily";
+import { bindParallax, bottleArt, bottleColor, glassBurst, missMark, muzzle, pickBottle, rangeBackdrop, snapshot, type BottleKindName, type Drawn } from "../ui/bottle-art";
+import { popText, sfx, shake } from "../ui/fx";
+import { t } from "../i18n";
 
 export type SoloMode = "original-quick-draw" | "bottle-shot" | "trail-trace";
 export const soloModes: SoloMode[] = ["original-quick-draw", "bottle-shot", "trail-trace"];
@@ -63,28 +66,62 @@ function quickDraw(host: HTMLElement, seed: number, label: string, signal?: Abor
 }
 
 const socialBottleMs = 20_000;
+const graceMs = 220;
 function bottleShot(host: HTMLElement, seed: number, label: string, signal?: AbortSignal): Promise<RoundScore> {
-  const stage = frame(host, "bottle-shot", label, `<div class="sg-range" role="application" aria-label="Shooting range"></div><p class="sg-score">0</p>`);
+  const stage = frame(host, "bottle-shot", label, `<div class="sg-range bottle-range" role="application" aria-label="Shooting range">${rangeBackdrop()}</div><p class="sg-score"><b>0</b> <span class="sg-streak"></span> <span class="sg-acc"></span></p>`);
   const range = stage.querySelector<HTMLElement>(".sg-range")!;
-  const scoreEl = stage.querySelector<HTMLElement>(".sg-score")!;
+  const scoreEl = stage.querySelector<HTMLElement>(".sg-score b")!;
+  const streakEl = stage.querySelector<HTMLElement>(".sg-streak")!;
+  const accEl = stage.querySelector<HTMLElement>(".sg-acc")!;
   const timer = stage.querySelector<HTMLElement>(".sg-timer")!;
   const schedule = createBottleSchedule(seed);
   stage.dataset.phase = "playing";
+  bindParallax(range);
   return new Promise(resolve => {
-    let score = 0, wave = -1, done = false;
+    let score = 0, wave = -1, done = false, shots = 0, good = 0, streak = 0, bestStreak = 0, swapAt = 0, lastShot = -Infinity;
+    let prev: Drawn[] = [];
     const start = performance.now();
+    const hud = () => { scoreEl.textContent = String(score); streakEl.textContent = streak >= 2 ? `· ${t("STREAK")} ${streak}` : ""; accEl.textContent = shots ? `· ${Math.round(good / shots * 100)}%` : ""; };
     const showWave = (index: number) => {
+      prev = snapshot(range, ".sg-bottle:not(.hit)"); swapAt = performance.now();
       range.querySelectorAll(".sg-bottle").forEach(b => b.remove());
       schedule.slice(index * bottlesPerWave, (index + 1) * bottlesPerWave).forEach(target => {
         const b = document.createElement("button");
-        b.className = `sg-bottle k-${target.kind}`; b.dataset.kind = target.kind;
-        b.style.left = `${target.x}%`; b.style.top = `${target.y}%`;
+        b.className = `sg-bottle bottle bottle-${target.kind}`; b.dataset.kind = target.kind; b.dataset.id = String(target.id);
+        b.style.left = `${target.x}%`; b.style.top = `${target.y}%`; b.tabIndex = -1;
         b.setAttribute("aria-label", `${target.kind} bottle`);
-        b.addEventListener("pointerdown", event => { event.stopPropagation(); event.preventDefault(); if (done) return; score += bottleScore(target.kind); b.classList.add("hit"); b.disabled = true; scoreEl.textContent = String(score); });
+        b.innerHTML = bottleArt(target.kind, target.id);
         range.append(b);
       });
     };
-    range.addEventListener("pointerdown", () => { if (done) return; score += bottleMissPenalty; scoreEl.textContent = String(score); range.classList.remove("miss"); void range.offsetWidth; range.classList.add("miss"); });
+    const hit = (d: Drawn) => {
+      const kind = (d.el.dataset.kind ?? "green") as BottleKindName;
+      if (d.el.classList.contains("hit")) return false;
+      d.el.classList.add("hit");
+      score += bottleScore(kind); shots++;
+      if (kind === "red") streak = 0; else { good++; streak++; bestStreak = Math.max(bestStreak, streak); }
+      const cx = (d.left + d.right) / 2, cy = (d.top + d.bottom) / 2;
+      sfx("gunshot"); sfx("glass"); glassBurst(cx, cy, bottleColor[kind], false);
+      popText(cx, d.top, kind === "red" ? "−10" : "+10", kind === "red" ? "bad" : "good"); shake(range, kind === "red" ? 5 : 2);
+      return true;
+    };
+    // pointerdown + geometric hitbox: no clip-path dead zones, nothing lost to a wave swap mid-press.
+    range.addEventListener("pointerdown", event => {
+      if (done || (event.pointerType === "mouse" && event.button !== 0)) return;
+      event.preventDefault();
+      const now = performance.now(); if (now - lastShot < 110) return; lastShot = now;
+      const touch = event.pointerType !== "mouse";
+      const fresh = pickBottle(snapshot(range, ".sg-bottle:not(.hit)"), event.clientX, event.clientY, touch);
+      const old = now - swapAt < graceMs ? pickBottle(prev.filter(p => !p.el.classList.contains("hit")), event.clientX, event.clientY, touch) : undefined;
+      const d = now - swapAt < 150 ? old ?? fresh : fresh ?? old; // nobody reacts to a brand-new bottle in <150 ms
+      muzzle(event.clientX, event.clientY);
+      const landed = Boolean(d && hit(d));
+      range.dispatchEvent(new CustomEvent("sg:shot", { bubbles: true, detail: { hit: landed } })); // for tests / spectators
+      if (landed) { hud(); return; }
+      score += bottleMissPenalty; shots++; streak = 0; hud();
+      missMark(range, event.clientX, event.clientY); sfx("gunshot"); if (shots % 2) sfx("ricochet");
+      range.classList.remove("miss"); void range.offsetWidth; range.classList.add("miss");
+    });
     const loop = () => {
       if (done) return;
       const t = performance.now() - start;
@@ -94,8 +131,15 @@ function bottleShot(host: HTMLElement, seed: number, label: string, signal?: Abo
       if (w !== wave) { wave = w; showWave(w); }
       if (left <= 0) end(); else requestAnimationFrame(loop);
     };
-    const end = () => { if (done) return; done = true; stage.dataset.phase = "done"; range.innerHTML = `<p class="sg-final">${score} POINTS</p>`; window.setTimeout(() => resolve({ value: score, text: `${score} pts` }), 900); };
+    const end = () => {
+      if (done) return; done = true; stage.dataset.phase = "done";
+      const acc = shots ? Math.round(good / shots * 100) : 0;
+      range.querySelectorAll(".sg-bottle").forEach(b => b.remove());
+      range.insertAdjacentHTML("beforeend", `<p class="sg-final">${score} ${t("POINTS")}<small>${t("Accuracy")} ${acc}% · ${t("best streak")} ${bestStreak}</small></p>`);
+      window.setTimeout(() => resolve({ value: score, text: `${score} pts` }), 900);
+    };
     signal?.addEventListener("abort", end);
+    sfx("reload");
     requestAnimationFrame(loop);
   });
 }
