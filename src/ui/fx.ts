@@ -11,7 +11,7 @@ function audio() {
 // Everything goes through one bus so the Effects/Master sliders apply.
 let bus: GainNode | undefined;
 function fxOut(c: AudioContext) { if (!bus) { bus = c.createGain(); bus.connect(c.destination); } bus.gain.value = effectsGain(); return bus; }
-const captionFor: Partial<Record<string, string>> = { gunshot: "Gunshot", "far-shot": "Gunshot", glass: "Glass shatters", bell: "Bell rings" };
+const captionFor: Partial<Record<string, string>> = { gunshot: "Gunshot", "far-shot": "Gunshot", glass: "Glass shatters", bell: "Bell rings", ricochet: "Ricochet", reload: "Revolver loads" };
 function noise(c: AudioContext, seconds: number) {
   const buffer = c.createBuffer(1, Math.max(1, Math.floor(c.sampleRate * seconds)), c.sampleRate);
   const data = buffer.getChannelData(0);
@@ -19,7 +19,7 @@ function noise(c: AudioContext, seconds: number) {
   const source = c.createBufferSource(); source.buffer = buffer; return source;
 }
 
-export type Sfx = "gunshot" | "far-shot" | "glass" | "bell" | "tick" | "thud" | "whoosh";
+export type Sfx = "gunshot" | "far-shot" | "glass" | "bell" | "tick" | "thud" | "whoosh" | "ricochet" | "reload";
 export function sfx(name: Sfx) {
   if (captionFor[name]) window.dispatchEvent(new CustomEvent("hn:caption", { detail: captionFor[name] }));
   const c = audio(); if (!c) return;
@@ -37,6 +37,17 @@ export function sfx(name: Sfx) {
       const n = noise(c, .25); const filter = c.createBiquadFilter(); filter.type = "highpass"; filter.frequency.value = 3200;
       out.gain.setValueAtTime(.3, now); out.gain.exponentialRampToValueAtTime(.001, now + .25); n.connect(filter).connect(out); n.start(now);
       [2600, 3900, 5200].forEach((f, i) => { const o = c.createOscillator(); const g = c.createGain(); o.frequency.value = f + Math.random() * 300; g.gain.setValueAtTime(.05, now + i * .02); g.gain.exponentialRampToValueAtTime(.001, now + .2 + i * .03); o.connect(g).connect(fxOut(c)); o.start(now + i * .02); o.stop(now + .3); });
+    } else if (name === "ricochet") {
+      // a falling whine off the fence wire, slightly detuned pair
+      [1, 1.013].forEach(r => { const o = c.createOscillator(); o.type = "triangle"; const g = c.createGain(); const f0 = (2400 + Math.random() * 900) * r;
+        o.frequency.setValueAtTime(f0, now + .03); o.frequency.exponentialRampToValueAtTime(f0 * .42, now + .5);
+        g.gain.setValueAtTime(.0001, now); g.gain.linearRampToValueAtTime(.06, now + .05); g.gain.exponentialRampToValueAtTime(.001, now + .52); o.connect(g).connect(out); o.start(now); o.stop(now + .55); });
+      out.gain.value = 1;
+    } else if (name === "reload") {
+      // cylinder: six ratchet clicks, then the gate snaps shut
+      for (let i = 0; i < 7; i++) { const t = now + i * .075 + (i === 6 ? .08 : 0); const n = noise(c, .03); const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = i === 6 ? 1800 : 3200 + i * 120; f.Q.value = 6;
+        const g = c.createGain(); g.gain.setValueAtTime(i === 6 ? .5 : .28, t); g.gain.exponentialRampToValueAtTime(.001, t + .04); n.connect(f).connect(g).connect(out); n.start(t); }
+      out.gain.value = 1;
     } else if (name === "bell") {
       [880, 1320, 1760].forEach((f, i) => { const o = c.createOscillator(); const g = c.createGain(); o.type = "sine"; o.frequency.value = f; g.gain.setValueAtTime(.16 / (i + 1), now); g.gain.exponentialRampToValueAtTime(.001, now + 1.1); o.connect(g).connect(fxOut(c)); o.start(now); o.stop(now + 1.2); });
     } else if (name === "tick") {

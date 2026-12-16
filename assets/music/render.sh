@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 python3 compose.py >/dev/null
 mkdir -p build ../../public/audio
 declare -A cap=([victory]=6 [defeat]=7.5)
-declare -A target=([title]=-17 [menu]=-21 [duel]=-20 [victory]=-16 [defeat]=-18)
-for name in title duel menu victory defeat; do
+declare -A target=([title]=-17 [menu]=-21 [duel]=-20 [bottles]=-20 [victory]=-16 [defeat]=-18)
+for name in ${ONLY:-title duel menu bottles victory defeat}; do
   lmms render "$name.mmp" -f wav -s 48000 -i sincbest -o "build/$name.wav" >/dev/null 2>&1
   loop=$(python3 -c "import json;print(json.load(open('meta.json'))['$name']['loopSeconds'] or '')")
   if [ -n "$loop" ]; then trim="atrim=start=$loop:duration=$loop,asetpts=N/SR/TB"
