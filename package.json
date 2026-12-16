@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build && node tools/place-site.mjs",
     "preview": "vite preview",
-    "test": "node tests/site.test.mjs && node tests/bottle-shot.test.mjs"
+    "test": "node tests/site.test.mjs && node tests/bottle-shot.test.mjs && node tests/gamepad.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
