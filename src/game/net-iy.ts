@@ -26,6 +26,8 @@ export type NetCtx = {
   setDroppedBomb(p?: THREE.Vector3): void; using(): boolean;
   /** a dead human took over a bot teammate (server-confirmed) */
   takeover(human: Actor, bot: Actor): void;
+  /** every confirmed hit (scoreboard ADR) */
+  onDamage?(by: Actor, victim: Actor, dmg: number): void;
   startOnline(s: OnlineStart): void; quit(): void;
 };
 type Sample = { t: number; x: number; y: number; z: number; yaw: number; pitch: number; cr: number };
@@ -380,7 +382,7 @@ export class NetIy {
       case "match-over": this.ctx.onMatchEvent({ type: "match-over", winner: e.winner }); break;
       case "kill": { const k = byId(e.k), v = byId(e.v); if (k && v) { const w = (weapons[e.w as WeaponId] ? e.w : "knife") as WeaponId; this.ctx.onKill(k, v, w, e.h, e.w === "he" || e.w === "molotov" ? e.w : undefined); this.stats.kills.push(`${k.name}>${v.name}`); } break; }
       case "shot": { const a = byId(e.id); if (a && a !== me) this.ctx.remoteShot(a, e.ends.map(p => new THREE.Vector3(...p)), (weapons[e.w as WeaponId] ? e.w : "k12") as WeaponId); break; }
-      case "hit": { const by = byId(e.by); if (e.v === me.id && by && by !== me) this.ctx.onHurt(by, e.dmg); if (e.by === me.id && e.v !== me.id) { this.stats.hits++; this.ctx.hitMarker(e.head, e.kill, e.dmg, byId(e.v)); } break; }
+      case "hit": { const by = byId(e.by), hv = byId(e.v); if (by && hv) this.ctx.onDamage?.(by, hv, e.dmg); if (e.v === me.id && by && by !== me) this.ctx.onHurt(by, e.dmg); if (e.by === me.id && e.v !== me.id) { this.stats.hits++; this.ctx.hitMarker(e.head, e.kill, e.dmg, byId(e.v)); } break; }
       case "throw": { const a = byId(e.id); if (a && a !== me) { a.yaw = e.yaw; a.pitch = e.pitch; a.nades[e.k] = (a.nades[e.k] ?? 0) + 1; this.ctx.throwNade(a, e.k); } break; }
       case "spawn": {
         const a = byId(e.id); if (!a) break;

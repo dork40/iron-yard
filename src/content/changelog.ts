@@ -4,6 +4,18 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.6.0",
+    date: "2026-12-16",
+    title: "Iron Yard: a proper scoreboard",
+    sections: [
+      { heading: "Scoreboard", items: [
+        "Tab and the end-of-match board now show K / A / D, headshot %, ADR (average damage per round) and round MVP stars.",
+        "Round MVP goes to the defuser, the planter on a bomb win, or the winner with the most kills that round. The final board names the match MVP.",
+        "Ranked matches end with your rank badge, the rating change and a link to the ranked ladder.",
+      ] },
+    ],
+  },
+  {
     version: "6.5.0",
     date: "2026-12-16",
     title: "Iron Yard: Wingman and Aim Duels",
