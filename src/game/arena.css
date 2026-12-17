@@ -232,3 +232,5 @@
 .iy-ranked-res div { display: flex; flex-direction: column; } .iy-ranked-res b { letter-spacing: .1em; } .iy-ranked-res span { color: var(--iy-dim); }
 .iy-ranked-res em { font-style: normal; font-weight: 700; } .iy-ranked-res em.up { color: #6be38a; } .iy-ranked-res em.down { color: var(--iy-red); }
 .iy-ranked-res a { margin-left: auto; text-decoration: none; }
+.iy-killcam[data-rec] .iy-kc-bar { box-shadow: 0 0 0 2px rgba(255,60,40,.5); } .iy-killcam[data-rec] #iy-kc-clip { color: #ffb3a8; animation: iy-rec 1s steps(2) infinite; }
+@keyframes iy-rec { 50% { opacity: .55; } }

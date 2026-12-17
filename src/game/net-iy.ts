@@ -172,7 +172,7 @@ export class NetIy {
         <p class="iy-net-note">${r.mode === "dm" ? "Team Deathmatch" : `Bomb defusal ${r.size}v${r.size}`} · ${esc(maps[r.map as keyof typeof maps]?.name ?? r.map)} · server ${esc(regionName)} (ping ${myPing}) · ${r.state === "playing" ? "match in progress" : isHost ? "you are the host" : "waiting for the host to start"}</p>
         ${botCtl}
         <div class="iy-teams">${team("attack")}${team("defend")}</div>
-        <div class="iy-actions">${ctl ? `<button class="iy-btn primary" data-net="start">START MATCH</button>` : ""}<button class="iy-btn" data-net="copy">COPY INVITE LINK</button><button class="iy-btn ghost" data-net="leave">LEAVE ROOM</button></div></div>`;
+        <div class="iy-actions">${ctl ? `<button class="iy-btn primary" data-net="start">START MATCH</button>` : ""}<button class="iy-btn" data-net="copy">COPY INVITE LINK</button><button class="iy-btn" data-net="friends" title="Send this room to a friend (they get an invite toast)">INVITE FRIENDS</button><button class="iy-btn ghost" data-net="leave">LEAVE ROOM</button></div></div>`;
     }
     this.wire();
   }
@@ -196,6 +196,7 @@ export class NetIy {
       if (a === "join") { const code = (p.querySelector<HTMLInputElement>("#iy-net-code")?.value ?? "").trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(code)) { this.error = "Room codes are 4 letters."; this.render(); return; } this.join(code); }
       if (a === "start") this.send({ t: "start" });
       if (a === "leave") { this.send({ t: "leave" }); this.room = undefined; this.render(); }
+      if (a === "friends") { document.exitPointerLock?.(); location.hash = "#friends"; } // social overlay: each online friend gets an IRON YARD invite button for this room
       if (a === "copy" && this.room) { const link = `${location.origin}${location.pathname}?iy=${this.room.code}${this.region && this.regions.length > 1 ? `&r=${encodeURIComponent(this.region.id)}` : ""}`; void navigator.clipboard?.writeText(link).then(() => { b.textContent = "LINK COPIED"; }, () => { b.textContent = link; }); }
     }));
   }

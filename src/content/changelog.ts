@@ -4,6 +4,17 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.7.0",
+    date: "2026-12-16",
+    title: "Iron Yard: clip your killcam, invite friends",
+    sections: [
+      { heading: "Iron Yard", items: [
+        "Killcam and round replay have a CLIP IT button (C, or X on a controller): the replay restarts and is saved as a local clip you can download or share. Clips never leave your device unless you share them.",
+        "Online rooms have an INVITE FRIENDS button: it opens your friends list, where each online friend gets an invite to your room.",
+      ] },
+    ],
+  },
+  {
     version: "6.6.0",
     date: "2026-12-16",
     title: "Iron Yard: a proper scoreboard",
