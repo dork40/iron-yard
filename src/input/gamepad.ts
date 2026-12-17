@@ -31,10 +31,17 @@ export function rumble(strong = .6, weak = .4, duration = 120) {
   } catch { /* Rumble is optional. */ }
 }
 
+// Steam Deck (and some laptops) expose more than one pad, e.g. the Steam virtual gamepad plus an idle raw
+// device at index 0. Follow the pad that last had a button down; otherwise prefer a "standard"-mapped one.
+let activeIndex = -1;
 function firstPad() {
   if (typeof navigator.getGamepads !== "function") return null;
-  for (const pad of navigator.getGamepads()) if (pad && pad.connected !== false) return pad;
-  return null;
+  let pads: Gamepad[] = [];
+  try { pads = [...navigator.getGamepads()].filter((pad): pad is Gamepad => Boolean(pad) && pad!.connected !== false); } catch { return null; }
+  if (!pads.length) return null;
+  const busy = pads.find(pad => pad.index !== activeIndex && pad.buttons.some(button => typeof button === "number" ? button > .5 : button.pressed));
+  if (busy) activeIndex = busy.index;
+  return pads.find(pad => pad.index === activeIndex) ?? pads.find(pad => pad.mapping === "standard") ?? pads[0];
 }
 
 function emit(button: PadButton, repeat: boolean) { handlers.forEach(handler => handler(button, repeat)); }

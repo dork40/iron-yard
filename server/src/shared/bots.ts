@@ -33,7 +33,20 @@ export type Brain = {
   aimYaw: number; aimPitch: number; aimOffset: THREE.Vector2; strafeDir: number; strafeUntil: number; burst: number; nextRepath: number;
   crouchUntil: number; trigger: boolean; jump: boolean; walk: boolean; crouch: boolean; moveX: number; moveZ: number; use: boolean;
   wantsReload: boolean; siteFor: "A" | "B";
+  /** a teammate's radio order (offline matches): overrides the round plan until the round ends or it's cleared */
+  order?: BotOrder;
 };
+export type BotOrder = { kind: "follow"; leader: Actor } | { kind: "hold"; at: Vec2; look: number } | { kind: "site"; site: "A" | "B" } | { kind: "push" };
+
+/** Give an order to one bot (undefined = back to its own plan). */
+export function orderBot(b: Brain, order: BotOrder | undefined, map: MapData, nav: NavGrid) {
+  b.order = order; b.path = []; b.nextRepath = 0;
+  if (b.state !== "engage" && b.state !== "plant" && b.state !== "defuse") { b.state = b.actor.team === "attack" ? "execute" : "hold"; b.lastKnown = undefined; }
+  if (order?.kind === "site") {
+    b.siteFor = order.site; const site = map.sites.find(s => s.name === order.site) ?? map.sites[0], c = center(site.rect), r = site.rect;
+    b.goal = nav.snap({ x: c.x + (rnd(b) - .5) * (r[1] - r[0]) * .6, z: c.z + (rnd(b) - .5) * (r[3] - r[2]) * .6 });
+  } else if (order?.kind === "hold") b.goal = nav.snap(order.at);
+}
 
 const rnd = (b: Brain) => ((b.seed = (b.seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 const center = (r: Rect): Vec2 => ({ x: (r[0] + r[1]) / 2, z: (r[2] + r[3]) / 2 });
@@ -70,7 +83,7 @@ export function planRound(brains: Brain[], map: MapData, nav: NavGrid) {
   const attackSite: "A" | "B" = Math.random() < .5 ? "A" : "B";
   let d = 0;
   for (const b of brains) {
-    b.path = []; b.target = undefined; b.lastKnown = undefined; b.trigger = false; b.burst = 0;
+    b.path = []; b.target = undefined; b.lastKnown = undefined; b.trigger = false; b.burst = 0; b.order = undefined;
     if (b.actor.team === "attack") { b.state = "execute"; b.siteFor = attackSite; }
     else { b.state = "hold"; b.siteFor = d++ % 5 < 3 ? (Math.random() < .5 ? "A" : "B") : (attackSite === "A" ? "B" : "A"); }
     const site = map.sites.find(s => s.name === b.siteFor) ?? map.sites[0];
@@ -114,6 +127,7 @@ export function think(b: Brain, w: BotWorld, dt: number): MovementInput {
   // hearing: gunshots/footsteps of enemies
   if (!best) for (const n of w.noises) {
     if ((n.team === a.team && !modeRulesFfa()) || now - n.at > 300) continue;
+    if (b.order?.kind === "hold" || b.order?.kind === "follow") break; // ordered to stay: turn toward it but don't leave
     if (n.pos.distanceTo(a.body.pos) < t.hearing && (!b.lastKnown || now - b.lastKnownAt > 1500)) {
       b.lastKnown = n.pos.clone(); b.lastKnownAt = now; if (b.state !== "plant" && b.state !== "defuse") { b.state = "hunt"; b.path = []; }
     }
@@ -172,6 +186,35 @@ export function think(b: Brain, w: BotWorld, dt: number): MovementInput {
   }
   if (a.weapon.ammo < a.weapon.spec.magazine * .4 && a.weapon.reserve > 0) b.wantsReload = true;
 
+  // ── radio orders ──
+  let holdLook: number | undefined;
+  const o = b.order;
+  if (o && b.state !== "plant" && b.state !== "defuse" && !(phase === "planted" && a.team === "defend")) {
+    if (o.kind === "follow") {
+      if (!o.leader.alive) b.order = undefined;
+      else {
+        const lp = o.leader.body.pos, d = Math.hypot(lp.x - a.body.pos.x, lp.z - a.body.pos.z);
+        // trail a couple of metres behind and to the side, like a teammate would, instead of standing on your toes
+        if (!b.goal || Math.hypot(b.goal.x - lp.x, b.goal.z - lp.z) > 3) {
+          const side = (b.seed % 2 ? 1 : -1) * (1.2 + (b.seed % 3) * .6), back = 1.8 + (b.seed % 4) * .5, yw = o.leader.yaw;
+          b.goal = w.nav.snap({ x: lp.x + Math.sin(yw) * back + Math.cos(yw) * side, z: lp.z + Math.cos(yw) * back - Math.sin(yw) * side }); b.path = []; b.nextRepath = 0;
+        }
+        b.state = "hold";
+        if (d < 4.5 && Math.hypot(b.goal.x - a.body.pos.x, b.goal.z - a.body.pos.z) < 1.2) holdLook = o.leader.yaw; // arrived: watch where you're looking
+      }
+    } else if (o.kind === "hold") { b.goal = w.nav.snap(o.at); b.state = "hold"; holdLook = o.look; }
+    else if (o.kind === "site") { if (b.state !== "hunt") b.state = a.team === "attack" ? "execute" : "hold"; }
+    else if (o.kind === "push") {
+      // go find them: head for the nearest living enemy (rough position, like a callout), re-aim every couple of seconds
+      if (!b.goal || now > b.nextRepath) {
+        let near: Actor | undefined, nd = Infinity;
+        for (const e of w.actors) if (e.alive && isEnemy(a, e)) { const d = e.body.pos.distanceTo(a.body.pos); if (d < nd) { nd = d; near = e; } }
+        if (near) b.goal = w.nav.snap({ x: near.body.pos.x, z: near.body.pos.z });
+      }
+      if (b.state !== "hunt") b.state = "execute";
+    }
+  }
+
   // ── navigation ──
   let goal = b.goal;
   if (b.state === "hunt" && b.lastKnown) { goal = { x: b.lastKnown.x, z: b.lastKnown.z }; if (now - b.lastKnownAt > 9000) { b.lastKnown = undefined; b.state = a.team === "attack" ? "execute" : "hold"; } }
@@ -185,11 +228,13 @@ export function think(b: Brain, w: BotWorld, dt: number): MovementInput {
       moveZ = 1;
       // walk (silent) when closing in on a known enemy or holding a site
       const near = b.lastKnown && b.lastKnown.distanceTo(a.body.pos) < 12;
-      if (near || (b.state === "hold" && Math.hypot(goal.x - a.body.pos.x, goal.z - a.body.pos.z) < 6)) b.walk = true;
+      if (o?.kind === "follow") b.walk = Boolean(o.leader.body.speed2d() < 3.2 && Math.hypot(o.leader.body.pos.x - a.body.pos.x, o.leader.body.pos.z - a.body.pos.z) < 6); // walk when you walk
+      else if (o?.kind === "push") b.walk = false;
+      else if (near || (b.state === "hold" && Math.hypot(goal.x - a.body.pos.x, goal.z - a.body.pos.z) < 6)) b.walk = true;
     } else if (b.state === "hold" || b.state === "guard") {
       // reached the spot: face the most likely entrance (toward the enemy spawn) and wait
       const enemySpawn = a.team === "defend" ? w.map.playerSpawns[0] : w.map.botSpawns[0];
-      const want = Math.atan2(-(enemySpawn[0] - a.body.pos.x), -(enemySpawn[2] - a.body.pos.z)) + Math.sin(now / 1700 + b.seed) * .6;
+      const want = (holdLook ?? Math.atan2(-(enemySpawn[0] - a.body.pos.x), -(enemySpawn[2] - a.body.pos.z))) + Math.sin(now / 1700 + b.seed) * (holdLook === undefined ? .6 : .35);
       b.aimYaw += wrap(want - b.aimYaw) * Math.min(1, dt * 2); a.yaw = b.aimYaw;
     } else if (b.state === "hunt") { b.lastKnown = undefined; b.state = a.team === "attack" ? "execute" : "hold"; }
   }

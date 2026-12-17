@@ -60,6 +60,14 @@
 .iy-bomb { position: absolute; left: 14px; bottom: 96px; color: #ffcc33; font-weight: 800; letter-spacing: .14em; background: var(--iy-bg); padding: 6px 10px; border-radius: 3px; border: 1px solid rgba(255,204,51,.4); }
 .iy-center { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 700; letter-spacing: .12em; text-align: center; opacity: 0; transition: opacity .25s; white-space: nowrap; }
 .iy-center.on { opacity: 1; }
+.iy-radio { position: absolute; left: 16px; top: 38%; min-width: 220px; padding: 10px 14px 9px; background: rgba(12,14,16,.82); border-left: 3px solid #e8a33c; font-size: 13px; letter-spacing: .04em; }
+.iy-radio > b { display: block; font-size: 11px; letter-spacing: .22em; color: #e8a33c; margin-bottom: 6px; }
+.iy-radio ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.iy-radio li { display: flex; gap: 9px; align-items: center; }
+.iy-radio kbd { min-width: 20px; text-align: center; font: 700 11px/18px inherit; background: rgba(255,255,255,.12); border-radius: 3px; padding: 0 4px; }
+.iy-radio small { display: block; margin-top: 7px; opacity: .55; font-size: 10px; letter-spacing: .15em; }
+.iy-order { position: absolute; left: 16px; bottom: 128px; font-size: 11px; font-weight: 700; letter-spacing: .18em; color: #e8a33c; text-shadow: 0 1px 2px #000; }
+.iy-say em { font-style: normal; opacity: .85; }
 .iy-progress { position: absolute; top: 62%; left: 50%; transform: translateX(-50%); width: 260px; text-align: center; font-size: 11px; letter-spacing: .2em; }
 .iy-progress div { height: 6px; background: rgba(255,255,255,.15); margin-top: 6px; border-radius: 3px; overflow: hidden; } .iy-progress i { display: block; height: 100%; background: #ffcc33; }
 .iy-spec { position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%); background: var(--iy-bg); padding: 8px 16px; border-radius: 3px; letter-spacing: .1em; }
@@ -121,10 +129,10 @@
 .iy-tbtns button { height: 56px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(12,14,16,.45); font-size: 10px; font-weight: 700; letter-spacing: .08em; }
 .iy-tbtns button.big { grid-column: 3; grid-row: 1 / 3; height: 120px; border-radius: 40px; background: rgba(224,166,70,.35); border-color: var(--iy-attack); }
 .iy-tbtns button.on { background: rgba(255,255,255,.3); }
-.iy-touch-pause, .iy-touch-buy { display: none; position: absolute; top: 12px; padding: 8px 12px; background: var(--iy-bg); border: 1px solid var(--iy-line); border-radius: 3px; z-index: 3; }
-.iy-touch-pause { right: 50%; transform: translateX(150px); } .iy-touch-buy { left: 50%; transform: translateX(-190px); }
+.iy-touch-pause, .iy-touch-buy, .iy-touch-orders { display: none; position: absolute; top: 12px; padding: 8px 12px; background: var(--iy-bg); border: 1px solid var(--iy-line); border-radius: 3px; z-index: 3; }
+.iy-touch-pause { right: 50%; transform: translateX(150px); } .iy-touch-orders { left: 50%; transform: translateX(-290px); } .iy-touch-buy { left: 50%; transform: translateX(-190px); }
 @media (pointer: coarse) {
-  .iy-touch-pause, .iy-touch-buy { display: block; }
+  .iy-touch-pause, .iy-touch-buy, .iy-touch-orders { display: block; }
   .iy-radar { width: 132px; height: 132px; } .iy-feed { font-size: 11px; top: 70px; }
   .iy-bottom-l { bottom: auto; top: 150px; left: 10px; flex-direction: column; align-items: flex-start; transform: scale(.8); transform-origin: top left; }
   .iy-bottom-r { bottom: auto; top: 70px; right: 10px; transform: scale(.75); transform-origin: top right; }
@@ -192,5 +200,7 @@
 
 /* Buy menu / scoreboard sit above the touch sticks and buttons (they were drawn on top of the shop). */
 .iy-panel { z-index: 4; }
-.iy-touch-pause, .iy-touch-buy { z-index: 5; }
+.iy-touch-pause, .iy-touch-buy, .iy-touch-orders { z-index: 5; }
+.iy-radio { pointer-events: auto; } .iy-radio li { cursor: pointer; padding: 2px 0; }
+.iy-hud:has(.iy-radio:not([hidden])) { z-index: 4; }
 @media (pointer: coarse) { .iy-panel { padding-top: 58px; } }

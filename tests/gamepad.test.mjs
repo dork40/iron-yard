@@ -44,4 +44,14 @@ assert.equal(frames.length, 0, "loop stops after disconnect");
 pads = [{ connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => button(0)) }];
 listeners.gamepadconnected.forEach(fn => fn());
 assert.equal(frames.length, 1, "restarts on reconnect");
+
+// Steam Deck: an idle raw device at index 0 and the pad actually being used at index 1
+pressed.length = 0; runFrames(1);
+const idle = { index: 0, mapping: "", connected: true, axes: [0, 0, 0, 0, 0, 0], buttons: Array.from({ length: 11 }, () => button(0)) };
+const used = { index: 1, mapping: "standard", connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => button(0)) };
+pads = [idle, used]; runFrames(1);
+used.buttons[13] = button(1); runFrames(1);
+assert.deepEqual(pressed, ["down"], "reads the pad with input, not index 0");
+used.buttons[13] = button(0); runFrames(1); used.buttons[0] = button(1); runFrames(1);
+assert.deepEqual(pressed, ["down", "a"], "keeps following the active pad");
 console.log("gamepad: ok");

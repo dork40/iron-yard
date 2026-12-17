@@ -30,9 +30,10 @@ const spray = (n: number, up: number, side: number, settle = 9): [number, number
 const U = .0254; // one CS unit in meters (speeds below are units/s * U)
 
 export const weapons: Record<WeaponId, WeaponSpec> = {
+  // knife out = fastest (260 u/s, the classic CS knife run): +8% over pistols, +21% over the AK
   knife:    { id: "knife", name: "Field Knife", model: "knife", slot: "melee", category: "melee", price: 0, automatic: true, magazine: 0, reserve: 0,
               damage: 40, armorPen: .85, range: 1.6, rangeMod: 1, fireMs: 400, reloadMs: 0, drawMs: 300, spreadStand: 0, spreadCrouch: 0, spreadMove: 0, spreadAir: 0,
-              maxSpeed: 250 * U, adsZoom: 1, killReward: 1500, sound: "pistol", pattern: [[0, 0]] },
+              maxSpeed: 260 * U, adsZoom: 1, killReward: 1500, sound: "pistol", pattern: [[0, 0]] },
   p18:      { id: "p18", name: "P-18 Viper", model: "pistol", slot: "secondary", category: "pistol", team: "attack", price: 200, automatic: false, magazine: 20, reserve: 120,
               damage: 30, armorPen: .47, range: 40, rangeMod: .85, fireMs: 150, reloadMs: 2200, drawMs: 600, spreadStand: .006, spreadCrouch: .004, spreadMove: .03, spreadAir: .1,
               maxSpeed: 240 * U, adsZoom: 1.1, killReward: 300, sound: "pistol", pattern: [[.018, 0], [.02, .003], [.02, -.004]] },
