@@ -17,8 +17,9 @@ import { earnFromMatch, renderInventory, skinState } from "./skins";
 import { DRILLS, Trainer, type Drill, type TrainerResult } from "./trainer";
 import { weapons, type Team, type WeaponId } from "./weapons";
 import type { World } from "./world";
+import { HOP_PADS } from "./map-data";
 
-export type GameMode = "bomb" | "wingman" | "duel" | "deathmatch" | "armsrace" | "trainer";
+export type GameMode = "bomb" | "wingman" | "duel" | "deathmatch" | "armsrace" | "trainer" | "bhop";
 type ModeOpts = { mode: GameMode; ranked: boolean; drill: Drill };
 const MODE_KEY = "iy-mode-v1";
 export const loadModeOpts = (): ModeOpts => { try { return { mode: "bomb", ranked: false, drill: "flick", ...JSON.parse(localStorage.getItem(MODE_KEY) ?? "{}") }; } catch { return { mode: "bomb", ranked: false, drill: "flick" }; } };
@@ -30,6 +31,7 @@ export const MODES: { id: GameMode; name: string; desc: string }[] = [
   { id: "duel", name: "Aim Duel", desc: "1v1 on Aim Yard · rotating guns · first to 10" },
   { id: "deathmatch", name: "Deathmatch", desc: "Free-for-all · 10 min or 50 kills · free guns" },
   { id: "armsrace", name: "Arms Race", desc: "Gun game: every kill upgrades your weapon" },
+  { id: "bhop", name: "Bhop Course", desc: "Hop Yard · hold jump to bunny-hop · beat your best time" },
   { id: "trainer", name: "Aim Trainer", desc: "Flick, reaction, tracking, spray drills" },
 ];
 export const ARMS_LADDER: WeaponId[] = ["mp9", "mx10", "nova", "m4", "ak", "ssg", "awp", "ranger50", "k12", "p18", "knife"];
@@ -41,6 +43,7 @@ export const DUEL_LOADOUTS: { name: string; primary?: WeaponId; secondary: Weapo
   { name: "Yardline-4", primary: "m4", secondary: "k12" }, { name: "SMGs", primary: "mp9", secondary: "p18" }, { name: "Kestrel", primary: "ssg", secondary: "ranger50" },
 ];
 const DUEL = { toWin: 10, perLoadout: 3, nextRoundMs: 1400 };
+const BHOP_BEST = "iy-bhop-best-v1";
 const BOT_NAMES = ["Rook", "Vance", "Mako", "Dune", "Hex", "Kilo", "Brick", "Nova", "Ash", "Juno", "Rhett", "Cole", "Wren", "Sable"];
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]!);
 
@@ -68,6 +71,9 @@ export function createModes(ctx: ModeCtx) {
   const root = ctx.root, $ = (id: string) => root.querySelector<HTMLElement>("#" + id)!;
   let mo = loadModeOpts(), active: GameMode = "bomb", ranked = false, startedAt = 0, headshots = 0, finished = false, wingman = false;
   const duel = { score: new Map<number, number>(), round: 0, nextAt: 0 };
+  const hop = { check: 0, startAt: 0, falls: 0, done: false, best: Number(localStorage.getItem(BHOP_BEST)) || 0 };
+  const padUnder = (a: Actor) => HOP_PADS.findIndex(p => Math.abs(a.body.pos.x - p.x) <= p.w / 2 + .2 && Math.abs(a.body.pos.z - p.z) <= p.d / 2 + .2 && Math.abs(a.body.pos.y - p.y) < .12);
+  function hopTo(i: number) { const p = HOP_PADS[i], a = ctx.me(); a.body.pos.set(p.x, p.y, p.z); a.body.vel.set(0, 0, 0); a.body.grounded = true; const pl = ctx.player(); pl.yaw = 0; pl.pitch = 0; a.yaw = 0; }
   const deadAt = new Map<number, number>(), protectedUntil = new Map<number, number>(), level = new Map<number, number>(), roam = new Map<number, number>();
   const kc = new KillCam(ctx.scene);
   let afterKillcam: (() => void) | undefined;
@@ -257,6 +263,8 @@ export function createModes(ctx: ModeCtx) {
       if (active === "trainer") return { ...o, map: "aim-range", teamSize: 1 };
       if (wingman) return { ...o, map: "cistern", teamSize: 2, length: "wingman", allies: "bots" };
       if (active === "duel") return { ...o, map: "aim-yard", teamSize: 1, allies: "none" };
+      if (active === "bhop") return { ...o, map: "hop-yard", teamSize: 1, allies: "none" };
+      if (o.map === "hop-yard") return { ...o, map: "sandstone" };
       if (o.map === "aim-yard") return { ...o, map: "sandstone" };
       if (o.map === "aim-range") return { ...o, map: "iron-yard" };
       return o;
@@ -264,7 +272,7 @@ export function createModes(ctx: ModeCtx) {
     /** [modes] build a custom roster; return true when the default teams should be skipped */
     populate(): boolean {
       if (active === "bomb") return false;
-      if (active === "trainer") return true;
+      if (active === "trainer" || active === "bhop") return true;
       if (active === "duel") { const me = ctx.me(), a = makeActor(100, BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)], me.team === "attack" ? "defend" : "attack", true, ctx.getBoxes); ctx.actors().push(a); ctx.brains().push(makeBrain(a, bySkill(), 4242)); return true; }
       const names = [...BOT_NAMES].sort(() => Math.random() - .5);
       for (let i = 0; i < DM.bots; i++) {
@@ -281,6 +289,8 @@ export function createModes(ctx: ModeCtx) {
       for (const a of ctx.actors()) { a.hasBomb = false; a.money = 16000; a.kills = a.deaths = a.assists = 0; }
       if (active === "trainer") { trainer.start(mo.drill, now); m.phaseEnds = trainer.endsAt === Infinity ? now + 3_600_000 : trainer.endsAt; ctx.center(DRILLS.find(d => d.id === mo.drill)!.desc.toUpperCase(), 2200); return; }
       if (active === "duel") { m.phaseEnds = now + 3_600_000; duelRound(now); return; }
+      if (active === "bhop") { m.phaseEnds = now + 3_600_000; Object.assign(hop, { check: 0, startAt: 0, falls: 0, done: false }); const me = ctx.me(); me.body.noLandSlow = true; me.primary = undefined; ctx.equip(me, "melee", true); hopTo(0);
+        ctx.center(hop.best ? `BHOP · BEST ${(hop.best / 1000).toFixed(2)} s · HOLD JUMP TO HOP` : "BHOP · HOLD JUMP TO HOP · DON'T TOUCH THE SAND", 2600); return; }
       for (const a of ctx.actors()) { level.set(a.id, 0); respawn(a, now); }
       ctx.center(active === "deathmatch" ? `DEATHMATCH · FIRST TO ${DM.kills} · ${ctx.touch ? "TAP BUY" : "PRESS B"} FOR ANY GUN` : "ARMS RACE · EVERY KILL UPGRADES YOUR GUN · KNIFE KILL WINS", 3200);
     },
@@ -297,6 +307,20 @@ export function createModes(ctx: ModeCtx) {
       if (finished) return true;
       if (active === "trainer") { trainer.tick(now, dt); return true; }
       if (active === "duel") { if (duel.nextAt && now >= duel.nextAt) duelRound(now); return true; }
+      if (active === "bhop") { const me = ctx.me(); if (hop.done) return true;
+        me.body.jumpHeld = false; me.body.stamina = 0; // holding jump re-jumps on landing (auto-hop) on this map
+        const i = padUnder(me);
+        if (i === 0 && hop.startAt) { hop.startAt = 0; } // back on the start pad: reset the run
+        if (i !== 0 && !hop.startAt && me.body.pos.z < HOP_PADS[0].z - HOP_PADS[0].d / 2) hop.startAt = now;
+        if (i > 0 && HOP_PADS[i].check && i > hop.check) { hop.check = i; ctx.center(`CHECKPOINT ${HOP_PADS.slice(0, i + 1).filter(p => p.check).length - 1}`, 900); }
+        if (i > 0 && HOP_PADS[i].finish && hop.startAt) { hop.done = true; const ms = now - hop.startAt, pb = !hop.best || ms < hop.best; if (pb) { hop.best = ms; localStorage.setItem(BHOP_BEST, String(Math.round(ms))); }
+          emit(true, { score: Math.round(ms), bhop: { ms: Math.round(ms), falls: hop.falls, pb } }); ctx.end();
+          mpanel.innerHTML = `<div class="iy-menu-card iy-results"><h2>HOP YARD · ${pb ? "NEW BEST" : "FINISHED"}</h2><div class="iy-res-grid"><div><small>TIME</small><b>${(ms / 1000).toFixed(2)} s</b></div><div><small>BEST</small><b>${(hop.best / 1000).toFixed(2)} s</b></div><div><small>FALLS</small><b>${hop.falls}</b></div></div>
+            <div class="iy-actions"><button class="iy-btn primary" id="iy-hop-again">AGAIN</button><button class="iy-btn ghost" id="iy-hop-menu" data-back>MAIN MENU</button></div></div>`;
+          mpanel.hidden = false; document.exitPointerLock?.(); mpanel.querySelector("#iy-hop-again")!.addEventListener("click", () => { mpanel.hidden = true; ctx.restart(); }); mpanel.querySelector("#iy-hop-menu")!.addEventListener("click", () => { mpanel.hidden = true; ctx.quit(); });
+          return true; }
+        if (me.body.grounded && me.body.pos.y < .3) { hop.falls++; hopTo(hop.check); ctx.center(hop.check ? "BACK TO THE CHECKPOINT" : "BACK TO THE START", 700); }
+        return true; }
       const me = ctx.me();
       for (const a of ctx.actors()) {
         if (active === "deathmatch") a.money = 16000;
@@ -367,6 +391,8 @@ export function createModes(ctx: ModeCtx) {
       if (active === "bomb") return;
       const me = ctx.me(), els = (id: string) => $(id);
       if (active === "trainer") { trainer.hud(now); els("iy-phase").textContent = "AIM TRAINER"; return; }
+      if (active === "bhop") { els("iy-s-a").textContent = String(hop.falls); els("iy-s-d").textContent = hop.best ? (hop.best / 1000).toFixed(1) : "–";
+        els("iy-phase").textContent = `BHOP · CHECKPOINT ${HOP_PADS.slice(0, hop.check + 1).filter(p => p.check).length - 1}/${HOP_PADS.filter(p => p.check).length - 1}`; els("iy-time").textContent = hop.startAt ? ((performance.now() - hop.startAt) / 1000).toFixed(1) : "0.0"; return; }
       if (active === "duel") { const op = ctx.actors().find(a => a !== me); els("iy-s-a").textContent = String(duel.score.get(me.id) ?? 0); els("iy-s-d").textContent = String(op ? duel.score.get(op.id) ?? 0 : 0);
         els("iy-phase").textContent = `AIM DUEL · TO ${DUEL.toWin} · ${DUEL_LOADOUTS[Math.floor(Math.max(0, duel.round - 1) / DUEL.perLoadout) % DUEL_LOADOUTS.length].name.toUpperCase()}`; els("iy-time").textContent = `R${duel.round}`; return; }
       const rk = ranking(), lead = rk[0];
@@ -380,7 +406,7 @@ export function createModes(ctx: ModeCtx) {
       if (prot(me, now)) els("iy-spec").hidden = false, els("iy-spec").innerHTML = "SPAWN PROTECTION";
     },
     /** [modes] Tab / final board for FFA modes; returns true when handled */
-    board(final: boolean) { if (active === "duel") { if (!final) ffaBoard(false); return true; } if (!ffa() && active !== "trainer") return false; if (active === "trainer") return true; if (!final) ffaBoard(false); return true; },
+    board(final: boolean) { if (active === "bhop") return true; if (active === "duel") { if (!final) ffaBoard(false); return true; } if (!ffa() && active !== "trainer") return false; if (active === "trainer") return true; if (!final) ffaBoard(false); return true; },
     padMenu,
     onQuit() { kc.stop(); kc.reset(); delete root.dataset.cine; trainer.stop(); ctx.chars.hidden = false; kcEl.hidden = true; top3.hidden = true; mpanel.hidden = true; modeRules.ffa = false; finished = true; syncMenu(); },
     testHooks() {
@@ -391,6 +417,7 @@ export function createModes(ctx: ModeCtx) {
         finishNow: () => { if (active === "trainer") trainer.finish(performance.now()); else if (ffa()) finishFfa(ranking()[0]); },
         setLevel: (n: number) => { level.set(ctx.me().id, n); loadout(ctx.me()); },
         killMe: () => { const me = ctx.me(), k = ctx.actors().find(a => a !== me && a.alive && isEnemy(a, me)); if (!k) return false; me.health = 0; me.alive = false; me.deaths++; ctx.kill(k, me, k.weapon.spec.id, true); return true; },
+        hop: () => ({ ...hop, pads: HOP_PADS.length }), hopTo: (i: number) => hopTo(i),
         replay: () => startReplay(), clipReplay: () => clipReplay(), get clipping() { return clipping; },
         /** bomb: kill every enemy (optionally after setting the score to match point) so the real round/match flow runs */
         winRound: (matchPoint = false) => { const m = ctx.match(), me = ctx.me(); if (matchPoint) m.score[me.team] = m.toWin - 1; for (const a of ctx.actors()) if (a.team !== me.team && a.alive) { a.health = 0; a.alive = false; a.deaths++; ctx.kill(me, a, me.weapon.spec.id, false); } },

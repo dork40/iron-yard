@@ -40,7 +40,7 @@ export function arenaView() {
       <div class="iy-brand"><span class="iy-mark">IY</span><div><h1>IRON YARD</h1><p>5v5 bomb defusal · tactical FPS</p></div></div>
       ${modesMenuMarkup()}
       <label class="iy-label iy-map-label">MAP</label>
-      <div class="iy-maps">${arenaMapIds.filter(id => id !== "aim-range" && id !== "aim-yard").map(id => `<button class="iy-map${id === o.map ? " on" : ""}" data-map="${id}"><b>${maps[id].name}</b><span>${maps[id].description}</span></button>`).join("")}</div>
+      <div class="iy-maps">${arenaMapIds.filter(id => id !== "aim-range" && id !== "aim-yard" && id !== "hop-yard").map(id => `<button class="iy-map${id === o.map ? " on" : ""}" data-map="${id}"><b>${maps[id].name}</b><span>${maps[id].description}</span></button>`).join("")}</div>
       <div class="iy-grid">
         <div><label class="iy-label">YOUR SIDE</label>${opt("side", [["attack", "Attackers"], ["defend", "Defenders"]], o.side)}</div>
         <div><label class="iy-label">TEAM SIZE</label>${opt("teamSize", [["1", "1v1"], ["2", "2v2"], ["3", "3v3"], ["5", "5v5"]], String(o.teamSize))}</div>

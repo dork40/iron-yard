@@ -2,7 +2,7 @@
 // Coordinates are three.js world meters: x right, z toward the camera at yaw 0, y up. Rotation is in quarter turns.
 // `server/src/map-data.ts` is a generated copy (npm run sync:maps) so the authority uses the same walls.
 
-export type ArenaMapId = "sandstone" | "iron-yard" | "freight-terminal" | "foundry" | "aim-range" | "cistern" | "aim-yard";
+export type ArenaMapId = "sandstone" | "iron-yard" | "freight-terminal" | "foundry" | "aim-range" | "cistern" | "aim-yard" | "kasbah" | "hop-yard";
 export type PropId =
   | "container_blue" | "container_red" | "container_green" | "container_orange" | "crate" | "crate_small"
   | "barrel_red" | "barrel_blue" | "barrier" | "sandbags" | "pallets" | "lightpole" | "crane" | "forklift" | "wall"
@@ -210,6 +210,72 @@ const AIM_YARD_BLOCKS: Block[] = [
   { x0: -22, x1: 22, z0: -15, z1: -14, h: 6, m: "stone" }, { x0: -22, x1: 22, z0: 14, z1: 15, h: 6, m: "stone" },
 ];
 
+
+// ── Kasbah: second full-size bomb map (~96 x 100 m), original three-lane layout in a walled old quarter.
+// T spawn south, CT spawn north. A (north-east) via the long A main lane or mid -> connector; B (north-west) via the
+// B lane or mid -> B short. Sized to the same gates as Sandstone (sites ~18 x 16, mid 7 m, T->site ~14-17 s, CT->site ~6-8 s).
+const KASBAH_OPEN: Rect[] = [
+  [-12, 12, 38, 48],    // T spawn
+  [12, 30, 32, 42],     // T -> A main bend
+  [30, 38, -24, 42],    // A main (8 m)
+  [26, 45, -41, -24],   // A site (19 x 17)
+  [-4, 3, -14, 38],     // mid (7 m)
+  [3, 26, -21, -15],    // connector (mid -> A)
+  [-6, 10, -48, -36],   // CT spawn
+  [10, 26, -45, -38],   // CT -> A
+  [-3, 3, -36, -14],    // CT -> mid
+  [-44, -27, -41, -24], // B site (17 x 17)
+  [-27, -6, -48, -44],  // CT -> B (along the north wall)
+  [-31, -25, -44, -40], // B doors
+  [-30, -12, 40, 47],   // T spawn -> B lane
+  [-38, -30, -24, 47],  // B lane (8 m)
+  [-30, -4, -12, -6],   // B short (mid -> B lane)
+];
+function kasbahBlocks(): Block[] {
+  const out = carveBlocks([-48, 48, -50, 50], KASBAH_OPEN, 77031, ["plaster", "sand", "brick", "plaster", "stone", "sand"], 10, [6, 9]);
+  const F = (x0: number, x1: number, z0: number, z1: number, h: number, m: Block["m"] = "stone", y?: number): Block => ({ x0, x1, z0, z1, h, m, walk: true, ...(y !== undefined ? { y } : {}) });
+  out.push(
+    // A site plateau (1.2 m) with steps up from A main (south) and from the connector (west)
+    F(30.02, 44.98, -40.98, -28, 1.2), F(30.02, 37.98, -28, -26.5, .8), F(30.02, 37.98, -26.5, -25, .4),
+    F(27, 29.98, -20.98, -15.02, .4, "wood"), // wooden ramp boards at the connector mouth
+    // B site back platform and a wooden balcony walkway over B lane
+    F(-43.98, -36, -40.98, -35, .8), { x0: -43.98, x1: -36, z0: -35, z1: -33.5, h: .4, m: "stone", walk: true },
+    F(-38, -34, -6, 6, 2.6, "wood"), F(-34, -30, -6, -2, 2.2, "wood"), F(-34, -30, -2, 2, 1.8, "wood"), F(-34, -30, 2, 6, 1.4, "wood"), F(-34, -30, 6, 8, 1.0, "wood"), F(-34, -30, 8, 10, .6, "wood"), F(-34, -30, 10, 12, .2, "wood"), // balcony + stairs from B lane
+    // archways (lintels) over the lane mouths
+    { x0: 29.6, x1: 38.4, z0: 30.02, z1: 31.98, y: 4.2, h: 2.7, m: "stone" }, { x0: -4.4, x1: 3.4, z0: -14.98, z1: -13.02, y: 4, h: 2.7, m: "stone" },
+    { x0: -38.4, x1: -29.6, z0: -24.98, z1: -23.02, y: 4.2, h: 2.7, m: "stone" }, { x0: -3.4, x1: 3.4, z0: -36.98, z1: -35.02, y: 4, h: 2.7, m: "stone" },
+    // low walls and planters as cover
+    { x0: -1.5, x1: 1.5, z0: 10, z1: 10.6, h: 1.1, m: "brick" }, { x0: 33, x1: 35, z0: 4, z1: 6, h: 1.0, m: "brick" }, { x0: -35, x1: -33, z0: 20, z1: 22, h: 1.0, m: "brick" },
+  );
+  return out;
+}
+const kasbahProps: Placement[] = [
+  // A: site boxes, a parked car at the top of A main, awning
+  { p: "crate_stack", x: 36, z: -33, y: 1.2 }, { p: "crate", x: 41, z: -37, y: 1.2 }, { p: "crate", x: 41, z: -37, y: 2.4 }, { p: "barrel_wood", x: 43.5, z: -30, y: 1.2 },
+  { p: "car_sedan", x: 34, z: -12 }, { p: "awning", x: 34, z: 20, y: 2.7, r: 1 }, { p: "pot_large", x: 31, z: 28 },
+  // mid + connector
+  { p: "car_wreck", x: -.5, z: 22 }, { p: "crate", x: 1.8, z: -2 }, { p: "barrel_wood", x: 10, z: -16.5 }, { p: "crate_stack", x: 20, z: -19.6 },
+  // CT
+  { p: "crate_stack", x: -6, z: -46.5 }, { p: "container_green", x: 15, z: -41.5, r: 1 }, { p: "barrel_wood", x: -20, z: -46.8 },
+  // B: site, lane, short
+  { p: "car_sedan", x: -40, z: -30, r: 1 }, { p: "crate_stack", x: -31, z: -37 }, { p: "crate", x: -40, z: -26.5 }, { p: "pot_large", x: -28, z: -40.5 },
+  { p: "wood_door_open", x: -30.4, z: -10.6, r: 1 }, { p: "barrel_wood", x: -36.5, z: 30 }, { p: "crate", x: -36.5, z: 14 },
+  // T side
+  { p: "crate_stack", x: 8, z: 46.5 }, { p: "car_wreck", x: -20, z: 44, r: 1 }, { p: "awning", x: -5, z: 39, y: 2.9 },
+];
+
+// ── Hop Yard: a bunny-hop course over a sand pit. Touch the sand and you go back to the last checkpoint pad.
+// (Bhop only — the movement code has no sloped surfaces, so there is no surf ramp.)
+export const HOP_PADS: { x: number; z: number; w: number; d: number; y: number; check?: boolean; finish?: boolean }[] = (() => {
+  const pads: { x: number; z: number; w: number; d: number; y: number; check?: boolean; finish?: boolean }[] = [{ x: 0, z: 54, w: 10, d: 8, y: 2, check: true }];
+  let z = 48, s = 9101; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 20; i++) {
+    const gap = 1.8 + Math.min(1.1, i * .06) + r() * .4, size = Math.max(1.8, 3 - i * .06), x = Math.sin(i * .9) * 4 + (r() - .5) * 1.2;
+    z -= gap + size / 2; const check = i % 6 === 5; pads.push({ x: +x.toFixed(2), z: +z.toFixed(2), w: check ? 6 : size, d: check ? 5 : size, y: 2 + (i % 3) * .3, check }); z -= size / 2;
+  }
+  pads.push({ x: 0, z: z - 6, w: 10, d: 8, y: 2, finish: true });
+  return pads;
+})();
 const sandstoneProps: Placement[] = [
   // long: the blue container behind the doors, A car at the top of long, pit cover
   { p: "container_blue", x: 31, z: 18.5, r: 1, y: .8 }, { p: "car_sedan", x: 41, z: -21, y: .8 }, { p: "crate_stack", x: 42, z: 29, r: 1 },
@@ -323,6 +389,29 @@ export const maps: Record<ArenaMapId, MapData> = {
     sites: [], buyZones: { attack: [-22, -14, -14, 14], defend: [14, 22, -14, 14] },
     atmosphere: { skyTop: "#5d8fc4", skyHorizon: "#e2e6e4", fog: "#ccd4d6", fogNear: 50, fogFar: 160, sun: "#fff3dc", sunIntensity: 3.4,
       sunDir: [-0.3, 0.8, 0.5], ambient: "#b4c2d0", ground: "#5d5a55", lampColor: "#ffe2b0", exposure: 1.05 },
+  },
+  kasbah: {
+    id: "kasbah", name: "Kasbah", description: "Walled old quarter: A main, mid to connector, the B lane and its balcony.",
+    size: [96, 100], ground: "sand", blocks: kasbahBlocks(), props: kasbahProps,
+    playerSpawns: [[0, 0, 43], [3, 0, 41], [-3, 0, 41], [6, 0, 45], [-6, 0, 45]], botSpawns: [[2, 0, -42], [5, 0, -45], [-1, 0, -45], [7, 0, -40], [-3, 0, -40]],
+    sites: [{ name: "A", rect: [31, 44, -40, -29] }, { name: "B", rect: [-43, -28, -40, -25] }],
+    buyZones: { attack: [-12, 12, 38, 48], defend: [-6, 10, -48, -36] },
+    atmosphere: { skyTop: "#6fa4d8", skyHorizon: "#f0dcc0", fog: "#e6d2b2", fogNear: 60, fogFar: 240, sun: "#fff0d4", sunIntensity: 4.3,
+      sunDir: [0.5, 0.65, -0.35], ambient: "#c8d0dc", ground: "#c2a073", lampColor: "#ffd9a0", exposure: 1.05 },
+  },
+  "hop-yard": {
+    id: "hop-yard", name: "Hop Yard", description: "Bunny-hop course over the sand pit. Checkpoints every few pads; beat your best time.",
+    size: [30, 130], ground: "sand",
+    blocks: [
+      ...HOP_PADS.map(p => ({ x0: p.x - p.w / 2, x1: p.x + p.w / 2, z0: p.z - p.d / 2, z1: p.z + p.d / 2, h: p.y, m: (p.finish || p.check ? "metal" : "wood") as Block["m"], walk: true })),
+      { x0: -16, x1: -15, z0: -65, z1: 65, h: 9, m: "stone" }, { x0: 15, x1: 16, z0: -65, z1: 65, h: 9, m: "stone" },
+      { x0: -15, x1: 15, z0: -66, z1: -65, h: 9, m: "stone" }, { x0: -15, x1: 15, z0: 65, z1: 66, h: 9, m: "stone" },
+    ],
+    props: [],
+    playerSpawns: [[0, 2, 55]], botSpawns: [[0, 2, -60]],
+    sites: [], buyZones: { attack: [-5, 5, 50, 58], defend: [-5, 5, -64, -56] },
+    atmosphere: { skyTop: "#4f86c9", skyHorizon: "#f3d9b0", fog: "#e9cfa8", fogNear: 70, fogFar: 220, sun: "#fff2d8", sunIntensity: 4,
+      sunDir: [-0.4, 0.7, 0.4], ambient: "#c4cfdc", ground: "#c9a571", lampColor: "#ffd9a0", exposure: 1.05 },
   },
   // aim trainer range (not a bomb map: the Iron Yard menu hides it from the map list)
   "aim-range": {
