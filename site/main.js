@@ -89,17 +89,6 @@ const P = [
     links: [['Play', '/arcade/stagecoach/']],
   },
   {
-    id: 'bones', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
-    name: 'Bones', sub: 'saloon poker dice',
-    line: 'Poker dice against Ma Calloway at the Copper Pot. The house throws first; you get three throws to beat her.',
-    tags: ['JavaScript', 'Canvas', 'LMMS'],
-    shots: ['bones'],
-    play: '/arcade/bones/',
-    body: `<p>Stake, watch the house throw, then hold and rethrow up to twice to beat her hand. Double once when you like your odds; four and five of a kind pay extra. Your bankroll carries over between visits.</p>
-<p>Stride piano by LMMS. Keyboard, touch or controller.</p>`,
-    links: [['Play', '/arcade/bones/']],
-  },
-  {
     id: 'corral', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
     name: 'Rope ’Em', sub: 'corral roping',
     line: 'Sixty seconds in the corral. Throw the loop where the steer is going, chain catches, leave the bull alone.',

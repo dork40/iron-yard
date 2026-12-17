@@ -221,27 +221,38 @@ function drawPart(p, gy, pal) {
 
 function drawObstacle(o, gy, pal) {
   const x = o.x - S.dist;
+  // Obstacles are lit, outlined and shadowed so they never melt into the dark ridge silhouettes.
+  const shadow = () => { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x + o.w / 2, gy + 3, o.w * .62, 5, 0, 0, 7); ctx.fill(); };
   if (o.k === 'rock') {
-    ctx.fillStyle = pal.near; ctx.beginPath();
-    ctx.moveTo(x, gy); ctx.lineTo(x + o.w * .12, gy - o.h * .7); ctx.lineTo(x + o.w * .4, gy - o.h); ctx.lineTo(x + o.w * .78, gy - o.h * .86); ctx.lineTo(x + o.w, gy); ctx.fill();
-    ctx.strokeStyle = pal.rim; ctx.globalAlpha = .55; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + o.w * .12, gy - o.h * .7); ctx.lineTo(x + o.w * .4, gy - o.h); ctx.lineTo(x + o.w * .78, gy - o.h * .86); ctx.stroke(); ctx.globalAlpha = 1;
+    shadow();
+    const pts = [[0, 0], [.12, -.7], [.4, -1], [.78, -.86], [1, 0]].map(([fx, fy]) => [x + fx * o.w, gy + fy * o.h]);
+    ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath();
+    ctx.fillStyle = '#8a6a52'; ctx.fill();
+    ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = '#1a0f0c'; ctx.stroke();
+    // sunlit top face
+    ctx.fillStyle = '#c9a27a'; ctx.beginPath(); ctx.moveTo(pts[1][0], pts[1][1]); ctx.lineTo(pts[2][0], pts[2][1]); ctx.lineTo(pts[3][0], pts[3][1]); ctx.lineTo(x + o.w * .6, gy - o.h * .55); ctx.lineTo(x + o.w * .25, gy - o.h * .5); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(26,15,12,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + o.w * .55, gy - o.h * .8); ctx.lineTo(x + o.w * .48, gy - o.h * .35); ctx.stroke();
   } else if (o.k === 'cactus') {
-    ctx.fillStyle = pal.near; ctx.strokeStyle = pal.rim; ctx.lineWidth = 2; ctx.lineCap = 'round';
-    const c = x + o.w / 2, top = gy - o.h;
-    const limb = (sx, sy, dir, len, up) => { ctx.beginPath(); ctx.moveTo(c, sy); ctx.lineTo(c + dir * len, sy); ctx.lineTo(c + dir * len, sy - up); ctx.lineWidth = 11; ctx.strokeStyle = pal.near; ctx.stroke(); };
-    limb(0, top + o.h * .5, -1, 16, 26); limb(0, top + o.h * .35, 1, 15, 22);
-    ctx.fillRect(c - 7, top + 6, 14, o.h - 6); ctx.beginPath(); ctx.arc(c, top + 7, 7, 0, 7); ctx.fill();
-    ctx.globalAlpha = .5; ctx.strokeStyle = pal.rim; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(c + 5, top + 6); ctx.lineTo(c + 5, gy - 3); ctx.stroke(); ctx.globalAlpha = 1;
+    shadow();
+    const c = x + o.w / 2, top = gy - o.h, green = '#5f8a4a', dark = '#1a0f0c', lite = '#9cc277';
+    const limb = (sy, dir, len, up) => { ctx.beginPath(); ctx.moveTo(c, sy); ctx.lineTo(c + dir * len, sy); ctx.lineTo(c + dir * len, sy - up); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 15; ctx.strokeStyle = dark; ctx.stroke(); ctx.lineWidth = 10; ctx.strokeStyle = green; ctx.stroke(); };
+    limb(top + o.h * .5, -1, 16, 26); limb(top + o.h * .35, 1, 15, 22);
+    ctx.fillStyle = dark; ctx.fillRect(c - 9.5, top + 6, 19, o.h - 6); ctx.beginPath(); ctx.arc(c, top + 7, 9.5, 0, 7); ctx.fill();
+    ctx.fillStyle = green; ctx.fillRect(c - 7, top + 7, 14, o.h - 8); ctx.beginPath(); ctx.arc(c, top + 7, 7, 0, 7); ctx.fill();
+    ctx.strokeStyle = lite; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(c - 3, top + 6); ctx.lineTo(c - 3, gy - 3); ctx.stroke();
+    ctx.fillStyle = '#f2e3c0'; for (let yy = top + 14; yy < gy - 6; yy += 11) { ctx.fillRect(c - 10, yy, 3, 1.5); ctx.fillRect(c + 7, yy + 5, 3, 1.5); }
+    ctx.fillStyle = '#e0662e'; ctx.beginPath(); ctx.arc(c, top + 1, 3, 0, 7); ctx.fill(); // flower on top
   } else { // rope bridge overhead, posts on cliffs far behind
     const y = gy - 241, w = o.w; // planks sag down to 215 above the road
     ctx.strokeStyle = '#1a0f0c'; ctx.lineWidth = 2.5;
     for (const off of [-30, -4]) { ctx.beginPath(); ctx.moveTo(x - 50, y + off - 40); ctx.quadraticCurveTo(x + w / 2, y + off + 52, x + w + 50, y + off - 40); ctx.stroke(); }
     for (let i = 0; i <= w; i += 13) {
       const f = i / w, sag = 4 * f * (1 - f) * 26;
-      ctx.fillStyle = i % 26 ? '#4a2c1c' : '#5c3823'; ctx.fillRect(x + i - 5, y + sag - 9, 11, 9);
+      ctx.fillStyle = '#1a0f0c'; ctx.fillRect(x + i - 6, y + sag - 10, 13, 11); ctx.fillStyle = i % 26 ? '#9a6a42' : '#b07c4e'; ctx.fillRect(x + i - 5, y + sag - 9, 11, 9);
       ctx.strokeStyle = 'rgba(26,15,12,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + i, y + sag - 9); ctx.lineTo(x + i, y + sag - 34); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(x, gy - 2, w, 4);
+    ctx.fillStyle = 'rgba(0,0,0,.32)'; ctx.fillRect(x, gy - 2, w, 5);
   }
 }
 function drawCoin(c, gy) {
