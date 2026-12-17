@@ -53,6 +53,17 @@ ok(await p.evaluate(() => __corral.state) === 'title', 'toggles: tapping the mus
 await p.goto(`${base}/arcade/stagecoach/`, { waitUntil: 'load' }); await sleep(600);
 ok(await p.evaluate(() => document.querySelector('.gg-m').classList.contains('off') && !document.querySelector('.gg-s').classList.contains('off')), 'toggles: music still off on another game, sound still on');
 await p.close();
+// online party games: lobby up, toggles visible, typing a name doesn't trip the M/N toggles, pad moves focus
+for (const g of ['brawl', 'derby']) {
+  p = await open(g);
+  ok(await p.evaluate(() => !!document.querySelector('#mp-create') && !!document.querySelector('.gg-m') && !!document.querySelector('.gg-s')), `${g}: room lobby + music/sound toggles shown`);
+  const pref0 = await p.evaluate(() => localStorage.getItem('gg-arcade-audio'));
+  await p.$eval('#mp-name', e => { e.value = ''; }); await p.type('#mp-name', 'Mn');
+  ok(await p.evaluate(pref0 => document.querySelector('#mp-name').value === 'Mn' && localStorage.getItem('gg-arcade-audio') === pref0, pref0), `${g}: typing m/n in the name box types, toggles untouched`);
+  await p.evaluate(() => document.activeElement.blur()); await press(p, 13);
+  ok(await p.evaluate(() => !!document.activeElement && document.activeElement.closest('.mp') !== null), `${g}: d-pad moves focus in the lobby`);
+  await p.close();
+}
 await b.close();
 server?.close();
 console.log(fails ? `${fails} failed` : 'all pad checks passed');
