@@ -4,6 +4,18 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.4.0",
+    date: "2026-12-16",
+    title: "Iron Yard: firebombs and grenade lineups",
+    sections: [
+      { heading: "Grenades", items: [
+        "New: Firebomb ($400, key 8). Breaks on the floor and burns a 5 m patch for 7 seconds; a smoke puts it out, and a firebomb thrown into a smoke fizzles.",
+        "Grenades fly further and arc like CS (lower grenade gravity), so long smokes are possible.",
+        "Lineups: press L (or LINEUPS in the pause menu) to see throw spots on Sandstone and Iron Yard. Stand in a ring, stand still, put the crosshair on the marker and throw: it lands on the target ring every time. Spots are solved with the game's own grenade physics.",
+      ] },
+    ],
+  },
+  {
     version: "6.3.0",
     date: "2026-12-16",
     title: "Iron Yard: bot takeover, spray patterns, damage numbers",

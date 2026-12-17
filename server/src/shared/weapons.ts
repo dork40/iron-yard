@@ -85,11 +85,15 @@ export const weapons: Record<WeaponId, WeaponSpec> = {
               maxSpeed: 200 * U, scope: { zoom: [2.5, 8], spreadScoped: .0004 }, adsZoom: 1, killReward: 100, sound: "frontier", pattern: [[.09, 0]] },
 };
 
-export type Gear = "kevlar" | "helmet" | "kit" | "he" | "flash" | "smoke";
+export type NadeKind = "he" | "flash" | "smoke" | "molotov";
+/** throw order for G / the NADE button, and keys 5-8 */
+export const NADES: readonly NadeKind[] = ["he", "flash", "smoke", "molotov"];
+export type Gear = "kevlar" | "helmet" | "kit" | NadeKind;
 export const gear: Record<Gear, { name: string; price: number; max: number; team?: Team }> = {
   kevlar: { name: "Kevlar Vest", price: 650, max: 1 }, helmet: { name: "Kevlar + Helmet", price: 1000, max: 1 },
   kit: { name: "Defuse Kit", price: 400, max: 1, team: "defend" },
   he: { name: "Frag Grenade", price: 300, max: 1 }, flash: { name: "Flashbang", price: 200, max: 2 }, smoke: { name: "Smoke Grenade", price: 300, max: 1 },
+  molotov: { name: "Firebomb", price: 400, max: 1 },
 };
 export const buyMenu: { title: string; items: (WeaponId | Gear)[] }[] = [
   { title: "Pistols", items: ["p18", "k12", "ranger50"] },
@@ -97,7 +101,7 @@ export const buyMenu: { title: string; items: (WeaponId | Gear)[] }[] = [
   { title: "Heavy", items: ["nova"] },
   { title: "Rifles", items: ["ak", "m4", "ssg", "awp"] },
   { title: "Gear", items: ["kevlar", "helmet", "kit"] },
-  { title: "Grenades", items: ["he", "flash", "smoke"] },
+  { title: "Grenades", items: ["he", "flash", "smoke", "molotov"] },
 ];
 export const isWeapon = (id: string): id is WeaponId => id in weapons;
 

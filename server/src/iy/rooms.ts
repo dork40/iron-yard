@@ -32,7 +32,7 @@ const msg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("buy"), item: z.string().max(16) }),
   z.object({ t: z.literal("reload") }),
   z.object({ t: z.literal("takeover"), id: z.number().int().min(0).max(1e6) }),
-  z.object({ t: z.literal("nade"), k: z.enum(["he", "flash", "smoke"]), yaw: num.min(-1e4).max(1e4), pitch: num.min(-2).max(2) }),
+  z.object({ t: z.literal("nade"), k: z.enum(["he", "flash", "smoke", "molotov"]), yaw: num.min(-1e4).max(1e4), pitch: num.min(-2).max(2) }),
   z.object({ t: z.literal("ping"), c: num, r: num.min(0).max(10_000).optional() }),
 ]);
 
@@ -170,5 +170,5 @@ export function attachIronYard(origins: string[]) {
       if (!g.ended) r.idleSince = 0;
     }
   }, 1000 / TICK).unref();
-  return { wss, stats: () => ({ iyFeatures: ["takeover"], iyRegion: REGION, iyCodePrefix: CODE_PREFIX, iyRooms: rooms.size, iyPlayers: [...rooms.values()].reduce((n, r) => n + r.conns.length, 0) }) };
+  return { wss, stats: () => ({ iyFeatures: ["takeover", "molotov"], iyRegion: REGION, iyCodePrefix: CODE_PREFIX, iyRooms: rooms.size, iyPlayers: [...rooms.values()].reduce((n, r) => n + r.conns.length, 0) }) };
 }

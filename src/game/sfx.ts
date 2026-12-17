@@ -96,3 +96,8 @@ export function ui(kind: "buy" | "deny" | "round" | "click") {
   if (kind === "round") { tone(c, g, t, .3, 440, 440, "triangle"); tone(c, g, t + .15, .4, 660, 660, "triangle"); }
   if (kind === "click") tone(c, g, t, .03, 1200, 900, "triangle", .5);
 }
+
+/** firebomb: glass break + whoosh as it catches; fizzle when a smoke puts it out */
+export function ignite(where: Where) { if (isMuted()) return; const c = ac(); if (!c) return; const t = c.currentTime, g = out(c, where, .9);
+  noise(c, g, t, .08, 7000, 3000, 2, "highpass"); noise(c, g, t + .01, .06, 5200, 2600, 6, "bandpass"); noise(c, g, t + .05, 1.1, 300, 1400, .6, "lowpass"); tone(c, g, t + .05, .5, 70, 40, "sine", .6); }
+export function fizzle(where: Where) { if (isMuted()) return; const c = ac(); if (!c) return; const t = c.currentTime, g = out(c, where, .5); noise(c, g, t, .9, 6000, 2500, .8, "highpass"); }
