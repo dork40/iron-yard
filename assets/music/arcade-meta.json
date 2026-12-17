@@ -1,0 +1,17 @@
+{
+ "stage": {
+  "bpm": 132,
+  "bars": 16,
+  "loopSeconds": 29.090909
+ },
+ "saloon": {
+  "bpm": 104,
+  "bars": 16,
+  "loopSeconds": 36.923077
+ },
+ "corral": {
+  "bpm": 116,
+  "bars": 8,
+  "loopSeconds": 16.551724
+ }
+}

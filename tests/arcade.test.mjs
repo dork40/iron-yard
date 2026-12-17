@@ -1,0 +1,68 @@
+// Arcade games (site/arcade/): gamepad following (idle non-standard pad at index 0, like the Steam Deck's raw
+// device, plus a driven standard pad), fresh-press-only input, and the music/sound toggles persisting.
+// Serves site/ itself; pass a base URL to test a live deploy instead: node tests/arcade.test.mjs https://gobbagoosh.com
+import puppeteer from 'puppeteer-core';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
+let server, base = process.argv[2];
+if (!base) {
+  server = createServer(async (req, res) => {
+    let p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[\/])+/, '');
+    if (p.endsWith('/')) p += 'index.html';
+    try { const body = await readFile(join('site', p)); res.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); res.end(body); }
+    catch { res.writeHead(404); res.end(); }
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => server.on('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome-stable', headless: 'new', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const mock = () => {
+  const mk = (index, mapping) => ({ index, id: 'mock', mapping, connected: true, timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) });
+  window.__pads = [mk(0, ''), mk(1, 'standard')];
+  navigator.getGamepads = () => window.__pads;
+  window.__btn = (i, on) => { window.__pads[1].buttons[i] = { pressed: on, value: on ? 1 : 0 }; };
+  window.__axis = (i, v) => { window.__pads[1].axes[i] = v; };
+};
+let fails = 0;
+const ok = (c, m) => { console.log(c ? 'PASS' : 'FAIL', m); if (!c) fails++; };
+async function open(g) { const p = await b.newPage(); await p.setViewport({ width: 1280, height: 720 }); await p.evaluateOnNewDocument(mock); await p.goto(`${base}/arcade/${g}/`, { waitUntil: 'load' }); await sleep(800); return p; }
+const press = async (p, i) => { await p.evaluate(i => __btn(i, true), i); await sleep(700); await p.evaluate(i => __btn(i, false), i); await sleep(300); };
+
+let p = await open('stagecoach');
+await press(p, 0); ok(await p.evaluate(() => __stage.state) === 'run', 'stagecoach: A starts the run');
+await p.evaluate(() => __btn(0, true)); await sleep(150); const air = await p.evaluate(() => __stage.S.air); await p.evaluate(() => __btn(0, false));
+ok(air, 'stagecoach: A jumps');
+await p.close();
+
+p = await open('corral');
+await press(p, 0); ok(await p.evaluate(() => __corral.state) === 'run', 'corral: A starts the round');
+const x0 = await p.evaluate(() => __corral.AIM.x); await p.evaluate(() => __axis(0, 1)); await sleep(800); await p.evaluate(() => __axis(0, 0));
+ok(await p.evaluate(() => __corral.AIM.x) > x0 + 50, 'corral: left stick moves the loop');
+await press(p, 0); ok(await p.evaluate(() => __corral.S.throws) === 1, 'corral: A throws once (held button does not repeat)');
+await p.close();
+
+p = await open('bones');
+await p.evaluate(() => { localStorage.removeItem('gg-bones-run'); }); await p.reload({ waitUntil: 'load' }); await sleep(800);
+await press(p, 15); await press(p, 0); await sleep(4500);
+ok(await p.evaluate(() => __bones.G.phase) === 'hold', 'bones: d-pad + A picks a stake and deals');
+ok(await p.evaluate(() => __bones.G.bet) === 10, 'bones: d-pad right moved focus to $10');
+await press(p, 0); ok(await p.evaluate(() => __bones.G.player[0].held), 'bones: A holds the focused die');
+await press(p, 3); await sleep(500); ok(['done', 'broke'].includes(await p.evaluate(() => __bones.G.phase)), 'bones: Y stands');
+await p.close();
+
+// audio toggles: music off persists across reloads and pages, sound toggle independent
+p = await open('corral');
+
+const mb = await p.$('.gg-m'); const bb = await mb.boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); await sleep(400);
+ok(await p.evaluate(() => JSON.parse(localStorage.getItem('gg-arcade-audio')).music === false), 'toggles: music off saved');
+ok(await p.evaluate(() => __corral.state) === 'title', 'toggles: tapping the music button does not start the game underneath');
+await p.goto(`${base}/arcade/bones/`, { waitUntil: 'load' }); await sleep(600);
+ok(await p.evaluate(() => document.querySelector('.gg-m').classList.contains('off') && !document.querySelector('.gg-s').classList.contains('off')), 'toggles: music still off on another game, sound still on');
+await p.close();
+await b.close();
+server?.close();
+console.log(fails ? `${fails} failed` : 'all pad checks passed');
+process.exit(fails ? 1 : 0);

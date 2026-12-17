@@ -33,4 +33,16 @@ for (const p of P) {
 <body style="background:#0c0b0a;color:#ece8df;font:16px system-ui;padding:40px"><a style="color:#ffb27a" href="${to}">${esc(p.name)}</a></body></html>
 `);
 }
+
+// Arcade games (site/arcade/<id>/): same cache problem, so stamp kit.js/kit.css/game.js with content hashes.
+import { readdirSync } from "node:fs";
+if (existsSync("dist/arcade")) {
+  const kv = v("arcade/kit.js"), cv = v("arcade/kit.css");
+  for (const id of readdirSync("dist/arcade", { withFileTypes: true }).filter(d => d.isDirectory() && existsSync(`dist/arcade/${d.name}/game.js`)).map(d => d.name)) {
+    const g = `dist/arcade/${id}/game.js`;
+    writeFileSync(g, readFileSync(g, "utf8").replace(`'../kit.js'`, `'../kit.js?v=${kv}'`));
+    const h = `dist/arcade/${id}/index.html`;
+    writeFileSync(h, readFileSync(h, "utf8").replace(`"game.js"`, `"game.js?v=${v(`arcade/${id}/game.js`)}"`).replace(`"../kit.css"`, `"../kit.css?v=${cv}"`));
+  }
+}
 console.log("site placed: / = project site, /games/ = High Noon");
