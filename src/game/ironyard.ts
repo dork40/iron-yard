@@ -12,14 +12,16 @@ import { FpsPlayer, type MovementInput } from "./player";
 import { Characters, Effects, ViewModel } from "./render3d";
 import { loadSettings, saveSettings, graphicsPresets, type FpsSettings } from "./settings";
 import * as sfx from "./sfx";
-import { buyMenu, gear, inaccuracy, isWeapon, weapons, WeaponState, type Gear, type Team, type WeaponId } from "./weapons";
+import { buyMenu, gear, inaccuracy, isWeapon, NADES, weapons, WeaponState, type Gear, type NadeKind, type Team, type WeaponId } from "./weapons";
 import { buildWorld, preload, type World } from "./world";
 import { NetIy, type OnlineStart } from "./net-iy";
-import { createModes, modesMenuMarkup } from "./modes"; // [modes] deathmatch / arms race / trainer / killcam / skins
+import { createModes, modesMenuMarkup } from "./modes";
+import { lineupsFor, type Lineup } from "./lineups"; // [modes] deathmatch / arms race / trainer / killcam / skins
 
 type ArenaResult = { won: boolean; accuracy: number; eliminations: number };
 type Options = { map: ArenaMapId; side: Team; skill: BotSkill; teamSize: 1 | 2 | 3 | 5; length: MatchLength; allies: "bots" | "none" };
 const OPT_KEY = "iron-yard-options-v2";
+const NADE_G = 9; // grenade gravity, m/s² (CS uses 0.4 x player gravity) — keep in sync with lineups.ts + server
 const loadOptions = (): Options => { try { return { map: "sandstone", side: "attack", skill: "standard", teamSize: 5, length: "short", allies: "bots", ...JSON.parse(localStorage.getItem(OPT_KEY) ?? "{}") }; } catch { return { map: "sandstone", side: "attack", skill: "standard", teamSize: 5, length: "short", allies: "bots" }; } };
 const NAMES = ["Rook", "Vance", "Mako", "Dune", "Hex", "Kilo", "Brick", "Nova", "Ash", "Juno", "Rhett", "Cole", "Wren", "Sable", "Ike", "Dax"];
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]!);
@@ -69,6 +71,7 @@ export function arenaView() {
     <div class="iy-flash" id="iy-flash"></div>
     <div class="iy-spec" id="iy-spec" hidden></div>
     <div class="iy-takeover" id="iy-takeover" hidden></div>
+    <div class="iy-lineup" id="iy-lineup" hidden></div>
     <button class="iy-touch-pause" id="iy-touch-pause" aria-label="Menu">❚❚</button>
     <button class="iy-touch-buy" id="iy-touch-buy">BUY</button>
     <button class="iy-touch-takeover" id="iy-touch-takeover" hidden>TAKE CONTROL</button>
@@ -86,7 +89,7 @@ export function arenaView() {
   <div class="iy-panel iy-board" id="iy-board" hidden></div>
   <div class="iy-panel iy-pause" id="iy-pause" hidden>
     <div class="iy-menu-card small"><h2>PAUSED</h2>
-      <div class="iy-actions col"><button class="iy-btn primary" id="iy-resume">RESUME</button><button class="iy-btn" id="iy-settings-open2">SETTINGS</button><button class="iy-btn ghost" id="iy-quit">LEAVE MATCH</button></div></div>
+      <div class="iy-actions col"><button class="iy-btn primary" id="iy-resume">RESUME</button><button class="iy-btn" id="iy-settings-open2">SETTINGS</button><button class="iy-btn" id="iy-lineups-toggle">LINEUPS: OFF</button><button class="iy-btn ghost" id="iy-quit">LEAVE MATCH</button></div></div>
   </div>
   <div class="iy-panel iy-settings" id="iy-settings" hidden></div>
   <div class="iy-banner" id="iy-banner" hidden></div>
@@ -130,8 +133,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   let playing = false, paused = false, ended = false, specTarget = 0, lastFrame = performance.now(), raf = 0;
   let shots = 0, hits = 0, kills = 0, punch = new THREE.Vector2(), adsHeld = false, scopeLevel = 0, fireHeld = false, firedThisPress = false;
   let bombObj: THREE.Group | undefined, droppedBomb: THREE.Vector3 | undefined, lastBeep = 0, roundNoises: BotWorld["noises"] = [];
-  const nades: { kind: "he" | "flash" | "smoke"; pos: THREE.Vector3; vel: THREE.Vector3; at: number; owner: Actor; mesh: THREE.Mesh }[] = [];
+  const nades: { kind: NadeKind; pos: THREE.Vector3; vel: THREE.Vector3; at: number; owner: Actor; mesh: THREE.Mesh }[] = [];
   const smokes: { pos: THREE.Vector3; until: number; group: THREE.Group }[] = [];
+  const fires: { pos: THREE.Vector3; until: number; owner: Actor; group: THREE.Group; light: THREE.PointLight; nextTick: number }[] = [];
   const stepAt = new Map<number, number>();
   const keys = new Set<string>();
   // [modes] game modes, killcam, skins inventory, pad menu navigation (modes.ts)
@@ -149,7 +153,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     world = buildWorld(scene, opts.map, settings.graphics.quality); boxes = world.boxes;
     vm.setLighting(world.data.atmosphere.ambient, world.data.atmosphere.night ? 1.1 : 1.6);
     renderer.toneMappingExposure = world.data.atmosphere.exposure;
-    const b = world.bounds; nav = new NavGrid(b.minX, b.minZ, b.maxX, b.maxZ, boxes);
+    const b = world.bounds; nav = new NavGrid(b.minX, b.minZ, b.maxX, b.maxZ, boxes); buildLineups();
     actors = []; brains = [];
     const getBoxes = () => boxes;
     if (online) { for (const r of online.roster) actors.push(makeActor(r.id, r.name, r.team, r.bot, getBoxes)); me = actors.find(a => a.id === online.you) ?? actors[0]; } else { // online: the server runs bots + rules
@@ -183,6 +187,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     brains.forEach(b => equip(b.actor, b.actor.primary ? "primary" : "secondary", true));
     droppedBomb = undefined; bombObj?.removeFromParent(); bombObj = undefined; chars.reset();
     for (const s of smokes) scene.remove(s.group); smokes.length = 0;
+    for (const f of fires) scene.remove(f.group); fires.length = 0;
     for (const n of nades) scene.remove(n.mesh); nades.length = 0;
     specTarget = 0;
   };
@@ -399,29 +404,31 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   }
 
   // ── grenades ──
-  function throwNade(a: Actor, kind: "he" | "flash" | "smoke", now: number) {
+  function throwNade(a: Actor, kind: NadeKind, now: number) {
     if (!(a.nades[kind] ?? 0)) return; a.nades[kind]!--;
     if (net.active && a === me) net.nade(kind, a.yaw, a.pitch);
     const dir = aimDir(a.yaw, a.pitch + .12), pos = eyeOf(a).addScaledVector(dir, .5);
-    const color = kind === "he" ? "#4b5a33" : kind === "flash" ? "#9aa3a8" : "#566b4a";
+    const color = kind === "he" ? "#4b5a33" : kind === "flash" ? "#9aa3a8" : kind === "molotov" ? "#7a5a2a" : "#566b4a";
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .1, 10), new THREE.MeshStandardMaterial({ color, roughness: .5, metalness: .4 }));
     mesh.position.copy(pos); scene.add(mesh);
-    void import("./world").then(({ instance }) => instance(`grenade_${kind}_world`).then(({ scene: m }) => { (mesh.material as THREE.Material).visible = false; m.position.y = -.04; mesh.add(m); }).catch(() => undefined));
-    nades.push({ kind, pos, vel: dir.multiplyScalar(17).add(a.body.vel.clone().multiplyScalar(.8)), at: now + (kind === "smoke" ? 2200 : 1600), owner: a, mesh });
+    if (kind !== "molotov") void import("./world").then(({ instance }) => instance(`grenade_${kind}_world`).then(({ scene: m }) => { (mesh.material as THREE.Material).visible = false; m.position.y = -.04; mesh.add(m); }).catch(() => undefined));
+    nades.push({ kind, pos, vel: dir.multiplyScalar(17).add(a.body.vel.clone().multiplyScalar(.8)), at: now + (kind === "smoke" ? 2200 : kind === "molotov" ? 2000 : 1600), owner: a, mesh });
     roundNoises.push({ pos: a.body.pos.clone(), at: now, team: a.team });
   }
   function updateNades(dt: number, now: number) {
     for (let i = nades.length - 1; i >= 0; i--) {
-      const n = nades[i]; n.vel.y -= 16 * dt;
+      const n = nades[i]; n.vel.y -= NADE_G * dt; // CS-like grenade gravity (0.4 x player gravity)
       const next = n.pos.clone().addScaledVector(n.vel, dt);
       if (next.y < .05) { next.y = .05; n.vel.y *= -.35; n.vel.x *= .6; n.vel.z *= .6; }
       for (const b of boxes) if (next.x > b.minX && next.x < b.maxX && next.z > b.minZ && next.z < b.maxZ && next.y > b.minY && next.y < b.maxY) {
         if (n.pos.x <= b.minX || n.pos.x >= b.maxX) n.vel.x *= -.45; else if (n.pos.z <= b.minZ || n.pos.z >= b.maxZ) n.vel.z *= -.45; else { n.vel.y *= -.35; next.y = b.maxY + .05; }
         next.copy(n.pos); break;
       }
+      const landed = n.kind === "molotov" && (n.pos.y <= .06 || next.y <= .06 || (next.equals(n.pos) && n.vel.y >= 0 && Math.abs(n.vel.y) < 6)); // bottle breaks on the floor (bounces off walls)
       n.pos.copy(next); n.mesh.position.copy(n.pos); n.mesh.rotation.x += dt * 10;
-      if (now < n.at) continue;
+      if (now < n.at && !landed) continue;
       scene.remove(n.mesh); nades.splice(i, 1);
+      if (import.meta.env.DEV) nadeLog.push({ kind: n.kind, p: n.pos.toArray() as [number, number, number] });
       if (n.kind === "he") {
         sfx.explosion(soundAt(n.pos)); fx.impact(n.pos.clone(), undefined, now);
         for (const a of net.active ? [] : actors) { if (!a.alive) continue; const d = a.body.pos.clone().setY(a.body.pos.y + 1).distanceTo(n.pos); if (d < 8 && canSee(n.pos, eyeOf(a), boxes)) {
@@ -436,17 +443,55 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
           a.flashedUntil = Math.max(a.flashedUntil, now + secs * 1000); if (a === me) flash(secs, now);
         }
         sfx.gunshot("pistol", soundAt(n.pos));
+      } else if (n.kind === "molotov") {
+        ignite(n.pos.clone(), n.owner, now);
       } else {
+        // a smoke puts out any fire it lands in
+        for (let k = fires.length - 1; k >= 0; k--) if (fires[k].pos.distanceTo(n.pos) < 4) { scene.remove(fires[k].group); fires.splice(k, 1); sfx.fizzle(soundAt(n.pos)); }
         const g = new THREE.Group();
         for (let k = 0; k < 26; k++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#c7c9c6", transparent: true, opacity: .92, depthWrite: false }));
           s.material.map = puffTex; s.position.set((Math.random() - .5) * 5, Math.random() * 3.2, (Math.random() - .5) * 5); s.scale.setScalar(3 + Math.random() * 2); g.add(s); }
         g.position.copy(n.pos).setY(0); scene.add(g); smokes.push({ pos: n.pos.clone().setY(1.6), until: now + 18000, group: g });
       }
     }
+    updateFires(now);
     for (let i = smokes.length - 1; i >= 0; i--) {
       const s = smokes[i], left = (s.until - now) / 1000;
       s.group.children.forEach((c, k) => { const sp = c as THREE.Sprite; sp.material.opacity = Math.min(.92, left / 3); sp.position.y += Math.sin(now / 900 + k) * .002; });
       if (left <= 0) { scene.remove(s.group); smokes.splice(i, 1); }
+    }
+  }
+  // ── fire (firebomb): a burning patch ~2.4 m across for 7 s; 40 dmg/s to anyone standing in it; smoke puts it out ──
+  const FIRE_R = 2.4, FIRE_MS = 7000;
+  const flameTex = (() => { const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d")!;
+    const gr = g.createRadialGradient(32, 92, 2, 32, 80, 46); gr.addColorStop(0, "rgba(255,246,200,1)"); gr.addColorStop(.25, "rgba(255,190,70,.95)"); gr.addColorStop(.6, "rgba(230,90,20,.55)"); gr.addColorStop(1, "rgba(120,30,0,0)");
+    g.fillStyle = gr; g.beginPath(); g.moveTo(32, 4); g.bezierCurveTo(52, 40, 60, 80, 32, 124); g.bezierCurveTo(4, 80, 12, 40, 32, 4); g.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const scorchTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d")!; const gr = g.createRadialGradient(64, 64, 6, 64, 64, 64); gr.addColorStop(0, "rgba(10,8,6,.85)"); gr.addColorStop(.7, "rgba(20,14,10,.5)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+  function ignite(at: THREE.Vector3, owner: Actor, now: number) {
+    // find the floor under the burst (fire spreads on the ground, not in the air)
+    let floorY = 0; for (const b of boxes) if (at.x > b.minX && at.x < b.maxX && at.z > b.minZ && at.z < b.maxZ && b.maxY <= at.y + .3) floorY = Math.max(floorY, b.maxY);
+    const pos = new THREE.Vector3(at.x, floorY, at.z);
+    if (smokes.some(s => s.pos.clone().setY(pos.y).distanceTo(pos) < 3.6)) { sfx.fizzle(soundAt(pos)); return; } // into a smoke: fizzles out
+    const g = new THREE.Group(); g.position.copy(pos);
+    const scorch = new THREE.Mesh(new THREE.CircleGeometry(FIRE_R * 1.15, 24), new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, depthWrite: false })); scorch.rotation.x = -Math.PI / 2; scorch.position.y = .02; g.add(scorch);
+    for (let k = 0; k < 30; k++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: "#ffd9a0" }));
+      const r = Math.sqrt(Math.random()) * FIRE_R * .9, th = Math.random() * Math.PI * 2; sp.position.set(Math.cos(th) * r, .35, Math.sin(th) * r); sp.scale.set(.55, 1, 1); sp.userData.phase = Math.random() * 7; g.add(sp); }
+    const light = new THREE.PointLight("#ff8a3a", 6, 9, 1.6); light.position.y = .8; g.add(light);
+    scene.add(g); fires.push({ pos, until: now + FIRE_MS, owner, group: g, light, nextTick: now });
+    sfx.ignite(soundAt(pos)); roundNoises.push({ pos: pos.clone(), at: now, team: owner.team });
+  }
+  function updateFires(now: number) {
+    for (let i = fires.length - 1; i >= 0; i--) {
+      const f = fires[i], left = (f.until - now) / FIRE_MS;
+      if (left <= 0) { scene.remove(f.group); fires.splice(i, 1); continue; }
+      const fade = Math.min(1, left * 4);
+      f.group.children.forEach(c => { if (!(c as THREE.Sprite).isSprite) return; const sp = c as THREE.Sprite, ph = sp.userData.phase as number, fl = .75 + Math.sin(now / 70 + ph * 3) * .15 + Math.sin(now / 33 + ph) * .1;
+        sp.scale.set(.85 * fade, (1.15 + fl * .8) * fade, 1); sp.position.y = .55 * fade + fl * .15; sp.material.opacity = .9 * fade; });
+      f.light.intensity = (5 + Math.sin(now / 45) * 1.2 + Math.sin(now / 17) * .6) * fade;
+      if (now >= f.nextTick && !net.active) { f.nextTick = now + 250; // damage is the server's job online
+        for (const a of actors) { if (!a.alive) continue; const d = Math.hypot(a.body.pos.x - f.pos.x, a.body.pos.z - f.pos.z); if (d > FIRE_R || Math.abs(a.body.pos.y - f.pos.y) > 1.2) continue;
+          if (applyDamage(a, f.owner, 10, 0, now)) onKill(f.owner, a, f.owner.weapon.spec.id, false, "molotov"); else if (a === me) onHurt(f.owner, 10); }
+      }
     }
   }
   const puffTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d")!; const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(.6, "rgba(255,255,255,.6)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
@@ -481,14 +526,15 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       return;
     }
     if (e.code === "KeyZ") { radioOpen(); return; }
+    if (e.code === "KeyL") { setLineups(!showLineups); return; }
     if (e.code === "KeyB") { if ($("iy-buy").hidden) openBuy(); else closePanel("iy-buy"); }
     if (e.code === "Tab") showBoard(false);
     if (!me.alive) { if (e.code === "Space" || e.code === "Mouse0") nextSpec(); if (e.code === "KeyE") tryTakeover(); return; }
     if (e.code === settings.bindings.reload) reload(me);
     if (e.code === "Digit1") equip(me, "primary"); if (e.code === "Digit2") equip(me, "secondary"); if (e.code === "Digit3") equip(me, "melee");
-    if (e.code === "Digit4" || e.code === "KeyG") { const k = (["he", "flash", "smoke"] as const).find(n => me.nades[n]); if (k) throwNade(me, k, performance.now()); }
+    if (e.code === "Digit4" || e.code === "KeyG") { const k = NADES.find(n => me.nades[n]); if (k) throwNade(me, k, performance.now()); }
     if (e.code === "KeyQ") equip(me, me.slot === "primary" ? "secondary" : me.primary ? "primary" : "melee");
-    if (/^Digit[5-9]$/.test(e.code)) { const n = (["he", "flash", "smoke"] as const)[Number(e.code.slice(5)) - 5]; if (n) throwNade(me, n, performance.now()); }
+    if (/^Digit[5-8]$/.test(e.code)) { const n = NADES[Number(e.code.slice(5)) - 5]; if (n) throwNade(me, n, performance.now()); }
     if (e.code === "Enter" && ended) quit();
   };
   const onKeyUp = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") closePanel("iy-board"); };
@@ -526,7 +572,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     btn.addEventListener("pointerdown", e => { e.preventDefault(); btn.setPointerCapture(e.pointerId); btn.classList.add("on");
       if (t === "fire") { touch.fire = true; firedThisPress = false; } if (t === "ads") toggleScope(); if (t === "jump") touch.jump = true; if (t === "crouch") touch.crouch = !touch.crouch;
       if (t === "reload") reload(me); if (t === "use") touch.use = true; if (t === "swap") { if (me.alive) cycle(1); else nextSpec(); }
-      if (t === "nade") { const k = (["he", "flash", "smoke"] as const).find(n => me.nades[n]); if (k) throwNade(me, k, performance.now()); }
+      if (t === "nade") { const k = NADES.find(n => me.nades[n]); if (k) throwNade(me, k, performance.now()); }
       if (navigator.vibrate && settings.touch.haptics) navigator.vibrate(8); });
     const up = () => { btn.classList.remove("on"); if (t === "fire") touch.fire = false; if (t === "jump") touch.jump = false; if (t === "use") touch.use = false; if (t === "crouch") btn.classList.toggle("on", touch.crouch); };
     btn.addEventListener("pointerup", up); btn.addEventListener("pointercancel", up);
@@ -612,6 +658,51 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     sfx.ui("click");
   }
   function clearOrders() { orderLabel = ""; $("iy-order").hidden = true; radioClose(); }
+
+  // ── grenade lineups helper (L, or LINEUPS in the pause menu): stand spots on the floor, an aim marker in the sky ──
+  let showLineups = localStorage.getItem("iy-lineups") === "1", lineups: Lineup[] = [], lineupGroup: THREE.Group | undefined;
+  const NADE_KEY: Record<NadeKind, string> = { he: "5", flash: "6", smoke: "7", molotov: "8" };
+  const NADE_COLOR: Record<NadeKind, string> = { he: "#d0503c", flash: "#f2f2f2", smoke: "#a9c1cf", molotov: "#ff9a3a" };
+  const aimMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d")!;
+    g.strokeStyle = "#fff"; g.lineWidth = 4; g.beginPath(); g.arc(32, 32, 20, 0, 7); g.stroke(); g.lineWidth = 3; for (const [x0, y0, x1, y1] of [[32, 2, 32, 14], [32, 50, 32, 62], [2, 32, 14, 32], [50, 32, 62, 32]]) { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+    return new THREE.CanvasTexture(c); })(), depthTest: false, transparent: true }));
+  aimMark.renderOrder = 999; aimMark.scale.setScalar(.5); aimMark.visible = false; scene.add(aimMark);
+  function labelSprite(text: string, color: string) {
+    const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d")!;
+    g.font = "700 40px Inter, system-ui, sans-serif"; const w = Math.min(500, g.measureText(text).width + 36);
+    g.fillStyle = "rgba(12,14,16,.78)"; g.fillRect((512 - w) / 2, 14, w, 64); g.fillStyle = color; g.fillRect((512 - w) / 2, 14, 6, 64);
+    g.fillStyle = "#f1ede4"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 259, 47);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); sp.scale.set(2.4, .45, 1); return sp;
+  }
+  function buildLineups() {
+    lineupGroup?.removeFromParent(); lineupGroup = new THREE.Group(); lineupGroup.visible = showLineups; scene.add(lineupGroup);
+    lineups = world ? lineupsFor(world.data.id, boxes) : [];
+    for (const l of lineups) {
+      let fy = 0; for (const b of boxes) if (b.walk && l.stand[0] > b.minX && l.stand[0] < b.maxX && l.stand[1] > b.minZ && l.stand[1] < b.maxZ) fy = Math.max(fy, b.maxY);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(.28, .36, 32), new THREE.MeshBasicMaterial({ color: NADE_COLOR[l.kind], transparent: true, opacity: .85, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(l.stand[0], fy + .03, l.stand[1]); lineupGroup.add(ring);
+      const lab = labelSprite(`${l.kind === "molotov" ? "FIRE" : l.kind.toUpperCase()} · ${l.name}`, NADE_COLOR[l.kind]); lab.position.set(l.stand[0], fy + 1.3, l.stand[1]); lab.userData.stand = l.stand; lineupGroup.add(lab);
+      const tgt = new THREE.Mesh(new THREE.RingGeometry(.9, 1.05, 40), new THREE.MeshBasicMaterial({ color: NADE_COLOR[l.kind], transparent: true, opacity: .45, depthWrite: false }));
+      tgt.rotation.x = -Math.PI / 2; tgt.position.set(l.lands[0], Math.max(.03, l.lands[1] - .02), l.lands[2]); lineupGroup.add(tgt);
+    }
+  }
+  function setLineups(v: boolean) { showLineups = v; localStorage.setItem("iy-lineups", v ? "1" : "0"); if (lineupGroup) lineupGroup.visible = v; $("iy-lineups-toggle").textContent = `LINEUPS: ${v ? "ON" : "OFF"}`; if (playing) center(v ? "LINEUPS ON · STAND IN A RING, MATCH THE MARKER, THROW" : "LINEUPS OFF", 1600); }
+  $("iy-lineups-toggle").textContent = `LINEUPS: ${showLineups ? "ON" : "OFF"}`;
+  $("iy-lineups-toggle").addEventListener("click", () => setLineups(!showLineups));
+  function lineupHud() {
+    const el = $("iy-lineup"); aimMark.visible = false;
+    lineupGroup?.children.forEach(c => { const st = c.userData.stand as [number, number] | undefined; if (st) { const d = Math.hypot(camera.position.x - st[0], camera.position.z - st[1]); c.visible = d > 2.5 && d < 30; } });
+    if (!showLineups || !me.alive || modes.cinematic) { el.hidden = true; return; }
+    let best: Lineup | undefined, bd = .5;
+    for (const l of lineups) { const d = Math.hypot(me.body.pos.x - l.stand[0], me.body.pos.z - l.stand[1]); if (d < bd) { bd = d; best = l; } }
+    if (!best) { el.hidden = true; return; }
+    const dir = aimDir(best.yaw, best.pitch); aimMark.position.copy(camera.position).addScaledVector(dir, 10); aimMark.visible = true;
+    const dy = Math.atan2(Math.sin(player.yaw - best.yaw), Math.cos(player.yaw - best.yaw)), dp = player.pitch - best.pitch, on = Math.abs(dy) < .006 && Math.abs(dp) < .006, still = me.body.speed2d() < .2;
+    aimMark.material.color.set(on ? "#59f07a" : "#ffffff");
+    const have = (me.nades[best.kind] ?? 0) > 0;
+    el.hidden = false; el.dataset.on = String(on && still);
+    el.innerHTML = `<b style="--c:${NADE_COLOR[best.kind]}">${best.kind === "molotov" ? "FIREBOMB" : best.kind.toUpperCase()} · ${esc(best.name)}</b><span>${!have ? `buy a ${best.kind === "molotov" ? "firebomb" : best.kind === "he" ? "frag" : best.kind} first` : on && still ? `LINED UP · press ${NADE_KEY[best.kind]}` : !still ? "stand still" : "put the crosshair on the marker"}</span>`;
+  }
 
   // ── bot takeover (CS2): while dead, take over the living bot teammate you're spectating, once per round ──
   let origMe: Actor | undefined, parkedBrain: Brain | undefined, botRealName = "", takenRound = -1;
@@ -788,7 +879,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       if (ps.ads && !me.weapon.spec.scope) adsHeld = true; else if (ps.connected && !ps.ads && !me.weapon.spec.scope && !keys.size) adsHeld = adsHeld && !ps.connected;
       if (first && pad.pressed.has("lt") && me.weapon.spec.scope) toggleScope();
       if (first) { if (ps.reload) reload(me); if (ps.next) cycle(1); if (ps.knife) equip(me, "melee"); }
-      if (first && ps.nade) { const k = (["he", "flash", "smoke"] as const).find(n => me.nades[n]); if (k) throwNade(me, k, now); }
+      if (first && ps.nade) { const k = NADES.find(n => me.nades[n]); if (k) throwNade(me, k, now); }
       const kb = (c: string) => keys.has(c);
       const input: MovementInput = {
         moveX: frozen ? 0 : THREE.MathUtils.clamp((kb(settings.bindings.right) ? 1 : 0) - (kb(settings.bindings.left) ? 1 : 0) + ps.moveX + touch.x, -1, 1),
@@ -833,11 +924,12 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       if (b.wantsReload && !b.target) { reload(a); b.wantsReload = false; }
       if (a.team === "attack" && droppedBomb && a.body.pos.distanceTo(droppedBomb.clone().setY(a.body.pos.y)) < 1.1) { a.hasBomb = true; droppedBomb = undefined; bombObj?.removeFromParent(); bombObj = undefined; }
       // bots throw a nade now and then when they hear but can't see an enemy
-      if (!b.target && b.lastKnown && Math.random() < dt * .08) { const k = (["he", "flash", "smoke"] as const).find(n => a.nades[n]); if (k) { a.pitch = .25; throwNade(a, k, now); } }
+      if (!b.target && b.lastKnown && Math.random() < dt * .08) { const k = NADES.find(n => a.nades[n]); if (k) { a.pitch = .25; throwNade(a, k, now); } }
       footsteps(a, now);
     }
     updateNades(dt, now);
   }
+  const nadeLog: { kind: NadeKind; p: [number, number, number] }[] = [];
   let numMs = 900; const numLog: { v: number; total: number; head: boolean; kill: boolean }[] = [];
   const stepLog: { id: number; surf: sfx.Surface; rx?: number; rz?: number; occluded?: boolean }[] = [];
   let realDtRef = 1 / 60; let camFootY = 0; const landDip = .045; const viewKick = new THREE.Vector2();
@@ -865,13 +957,13 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     els.ammo.textContent = w.spec.slot === "melee" ? "—" : w.reloading ? "···" : String(w.ammo); els.ammo.classList.toggle("low", w.ammo <= Math.ceil(w.spec.magazine * .2) && w.spec.slot !== "melee");
     els.reserve.textContent = w.spec.slot === "melee" ? "" : `/ ${w.reserve}`;
     els.slots.innerHTML = [watch.primary && `<span class="${watch.slot === "primary" ? "on" : ""}">1 ${weapons[watch.primary].name}</span>`, `<span class="${watch.slot === "secondary" ? "on" : ""}">2 ${weapons[watch.secondary].name}</span>`, `<span class="${watch.slot === "melee" ? "on" : ""}">3 Knife</span>`,
-      ...(["he", "flash", "smoke"] as const).filter(n => watch.nades[n]).map(n => `<span>${{ he: "HE", flash: "FLASH", smoke: "SMOKE" }[n]} ×${watch.nades[n]}</span>`)].filter(Boolean).join("");
+      ...NADES.filter(n => watch.nades[n]).map(n => `<span>${{ he: "HE", flash: "FLASH", smoke: "SMOKE", molotov: "FIRE" }[n]} ×${watch.nades[n]}</span>`)].filter(Boolean).join("");
     els.bomb.hidden = !watch.hasBomb;
     els.spec.hidden = me.alive; if (!me.alive) els.spec.innerHTML = `SPECTATING <b>${esc(watch.name)}</b> · ${touchDevice ? "tap SWAP" : pad.state.connected ? "Y" : "Space"} for next`;
     const tk = takeoverTarget(), tkEl = $("iy-takeover"), tkBtn = $("iy-touch-takeover");
     tkEl.hidden = !tk || (touchDevice && !pad.state.connected); tkBtn.hidden = !tk || !touchDevice;
     if (tk) { const key = pad.state.connected ? "<kbd>X</kbd>" : "<kbd>E</kbd>"; tkEl.innerHTML = `Press ${key} to take control of <b>${esc(tk.name)}</b>`; tkBtn.textContent = `TAKE CONTROL · ${tk.name.toUpperCase()}`; }
-    drawRadar(watch); modes.hud(now); // [modes]
+    drawRadar(watch); modes.hud(now); lineupHud(); // [modes]
   }
   function drawRadar(watch: Actor) {
     const d = world!.data, [w, h] = d.size, S = 220, scale = S / Math.max(w, h) * 1.0, c = rctx;
@@ -914,7 +1006,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     teleport: (x: number, z: number, y = 0) => me.body.pos.set(x, y, z), god: () => { me.health = 99999; },
     surface: () => surfaceUnder(me), stepLog,
     takeover: () => tryTakeover(), get tk() { return { target: takeoverTarget()?.name ?? null, controlling: origMe ? me.name : null, meId: me.id, origKills: origMe?.kills ?? null, round: match.round, phase: match.phase }; },
-    radioOpen: () => radioOpen(), radioVisible: () => !$("iy-radio").hidden, actorAt: (id: number, x: number, z: number, y = 0) => { const a = actors.find(q => q.id === id); a?.body.pos.set(x, y, z); return Boolean(a); },
+    radioOpen: () => radioOpen(), radioVisible: () => !$("iy-radio").hidden,
+    lineups: () => lineups.map(l => ({ name: l.name, kind: l.kind, stand: l.stand, target: l.target, lands: l.lands, yaw: l.yaw, pitch: l.pitch })), setLineups, nadeLog,
+    give: (k: NadeKind, n = 1) => { me.nades[k] = n; }, throwNade: (k: NadeKind) => throwNade(me, k, performance.now()), fires: () => fires.map(f => f.pos.toArray()), actorAt: (id: number, x: number, z: number, y = 0) => { const a = actors.find(q => q.id === id); a?.body.pos.set(x, y, z); return Boolean(a); },
     get actors() { return actors.map(a => ({ id: a.id, name: a.name, team: a.team, alive: a.alive, hp: a.health, kills: a.kills, deaths: a.deaths, pos: a.body.pos.toArray() })); },
     feed: () => [...feed.children].map(r => (r as HTMLElement).innerText), nums: () => nums.map(n => n.el.textContent), numLog, slowNums: (ms: number) => { numMs = ms; },
     spray: () => me.weapon.sprayNow(performance.now()),

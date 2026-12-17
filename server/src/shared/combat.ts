@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { Body, MOVE } from "./player.js";
 import { rayBoxes } from "./nav.js";
 import type { Box } from "./map-data.js";
-import { damageFor, WeaponState, type Gear, type Team, type WeaponId, type WeaponSpec } from "./weapons.js";
+import { damageFor, WeaponState, type Gear, type NadeKind, type Team, type WeaponId, type WeaponSpec } from "./weapons.js";
 
 export type HitGroup = "head" | "chest" | "stomach" | "legs";
 export type Actor = {
@@ -13,7 +13,7 @@ export type Actor = {
   health: number; armor: number; helmet: boolean; alive: boolean; money: number;
   primary?: WeaponId; secondary: WeaponId; slot: "primary" | "secondary" | "melee" | "nade";
   weapon: WeaponState; ammo: Partial<Record<WeaponId, [number, number]>>; // saved mag/reserve per owned gun
-  nades: Partial<Record<"he" | "flash" | "smoke", number>>; kit: boolean; hasBomb: boolean;
+  nades: Partial<Record<NadeKind, number>>; kit: boolean; hasBomb: boolean;
   kills: number; deaths: number; assists: number; damageThisRound: Map<number, number>;
   flashedUntil: number; lastHurt: number; model?: THREE.Group;
 };
@@ -81,7 +81,7 @@ export function applyDamage(victim: Actor, attacker: Actor, hp: number, armorDmg
   return true;
 }
 
-export const gearCost = (g: Gear) => ({ kevlar: 650, helmet: 1000, kit: 400, he: 300, flash: 200, smoke: 300 })[g];
+export const gearCost = (g: Gear) => ({ kevlar: 650, helmet: 1000, kit: 400, he: 300, flash: 200, smoke: 300, molotov: 400 })[g];
 
 /** Clear line of sight between two points (only walls block; used by bots and flashes). */
 export function canSee(a: THREE.Vector3, b: THREE.Vector3, boxes: Box[]) {

@@ -8,9 +8,10 @@ import { maps, solidBoxes, type ArenaMapId, type Box, type Rect } from "../share
 import { Match, RULES, type MatchEvent } from "../shared/match.js";
 import { NavGrid } from "../shared/nav.js";
 import { MOVE } from "../shared/player.js";
-import { gear, inaccuracy, isWeapon, weapons, type Gear, type Team, type WeaponId } from "../shared/weapons.js";
+import { gear, inaccuracy, isWeapon, NADES, weapons, type Gear, type NadeKind, type Team, type WeaponId } from "../shared/weapons.js";
 import { IY_INPUT_HZ, IY_MAX_REWIND_MS, type BotSkillId, type NetEvent, type NetMode, type PackedActor, type RosterEntry, type Snapshot } from "../shared/net-protocol.js";
 
+const NADE_G = 9;
 export type HumanInput = { s: number; p: [number, number, number]; yaw: number; pitch: number; cr: number; slot: "primary" | "secondary" | "melee"; use: boolean; at: number };
 type Seat = { actor: Actor; human: boolean; input?: HumanInput; pendingShots: { yaw: number; pitch: number; vt?: number }[]; lastPosAt: number; respawnAt: number; fixes: number; seq: number; accSeq: number; seqT0: number; seq0: number; ping: number };
 /** one past world state per tick for lag compensation: id -> x, y, z, crouch, alive */
@@ -26,8 +27,9 @@ export class IyGame {
   readonly boxes: Box[]; readonly nav: NavGrid; readonly match: Match; readonly data;
   seats: Seat[] = []; brains: Brain[] = []; events: NetEvent[] = []; ended = false;
   droppedBomb?: THREE.Vector3; noises: BotWorld["noises"] = [];
-  nades: { kind: "he" | "flash" | "smoke"; pos: THREE.Vector3; vel: THREE.Vector3; at: number; owner: Actor }[] = [];
+  nades: { kind: NadeKind; pos: THREE.Vector3; vel: THREE.Vector3; at: number; owner: Actor }[] = [];
   smokes: { pos: THREE.Vector3; until: number }[] = [];
+  fires: { pos: THREE.Vector3; until: number; owner: Actor; nextTick: number }[] = [];
   dmEnds = 0; dmScore: Record<Team, number> = { attack: 0, defend: 0 };
   /** per-human private events (fixes) */
   fixes = new Map<number, { s: number; p: [number, number, number] }>();
@@ -114,7 +116,7 @@ export class IyGame {
     for (const a of this.actors) this.spawn(a, true, a.team === "attack" ? ai++ : di++);
     planRound(this.brains, this.data, this.nav);
     for (const b of this.brains) { botBuy(b.actor, item => this.buy(b.actor, item), this.match.round); this.equip(b.actor, b.actor.primary ? "primary" : "secondary", true); }
-    this.droppedBomb = undefined; this.nades.length = 0; this.smokes.length = 0;
+    this.droppedBomb = undefined; this.nades.length = 0; this.smokes.length = 0; this.fires.length = 0;
   }
 
   // ── weapons ──
@@ -260,28 +262,29 @@ export class IyGame {
   shot(id: number, yaw: number, pitch: number, vt?: number) { const s = this.seatFor(id); if (s?.human && s.actor.alive && s.pendingShots.length < 4) s.pendingShots.push({ yaw, pitch, vt }); }
   reload(id: number) { const a = this.seatFor(id)?.actor; if (a?.alive) a.weapon.reload(() => undefined); }
   buyFor(id: number, item: string) { const a = this.seatFor(id)?.actor; if (a && this.canBuy(a, performance.now())) this.buy(a, item); }
-  nade(id: number, kind: "he" | "flash" | "smoke", yaw: number, pitch: number) {
+  nade(id: number, kind: NadeKind, yaw: number, pitch: number) {
     const a = this.seatFor(id)?.actor; if (!a?.alive || !(a.nades[kind] ?? 0) || this.match.phase === "freeze") return;
     a.yaw = yaw; a.pitch = pitch; this.throwNade(a, kind, performance.now());
   }
-  private throwNade(a: Actor, kind: "he" | "flash" | "smoke", now: number) {
+  private throwNade(a: Actor, kind: NadeKind, now: number) {
     if (!(a.nades[kind] ?? 0)) return; a.nades[kind]!--;
     const dir = aimDir(a.yaw, a.pitch + .12), pos = eyeOf(a).addScaledVector(dir, .5);
-    this.nades.push({ kind, pos, vel: dir.multiplyScalar(17).add(a.body.vel.clone().multiplyScalar(.8)), at: now + (kind === "smoke" ? 2200 : 1600), owner: a });
+    this.nades.push({ kind, pos, vel: dir.multiplyScalar(17).add(a.body.vel.clone().multiplyScalar(.8)), at: now + (kind === "smoke" ? 2200 : kind === "molotov" ? 2000 : 1600), owner: a });
     this.emit({ e: "throw", id: a.id, k: kind, yaw: r2(a.yaw), pitch: r2(a.pitch), p: [r2(a.body.pos.x), r2(a.body.pos.y), r2(a.body.pos.z)] });
     this.noises.push({ pos: a.body.pos.clone(), at: now, team: a.team });
   }
   private updateNades(dt: number, now: number) {
     for (let i = this.nades.length - 1; i >= 0; i--) {
-      const n = this.nades[i]; n.vel.y -= 16 * dt;
+      const n = this.nades[i]; n.vel.y -= NADE_G * dt; // CS-like grenade gravity (0.4 x player gravity)
       const next = n.pos.clone().addScaledVector(n.vel, dt);
       if (next.y < .05) { next.y = .05; n.vel.y *= -.35; n.vel.x *= .6; n.vel.z *= .6; }
       for (const b of this.boxes) if (next.x > b.minX && next.x < b.maxX && next.z > b.minZ && next.z < b.maxZ && next.y > b.minY && next.y < b.maxY) {
         if (n.pos.x <= b.minX || n.pos.x >= b.maxX) n.vel.x *= -.45; else if (n.pos.z <= b.minZ || n.pos.z >= b.maxZ) n.vel.z *= -.45; else { n.vel.y *= -.35; next.y = b.maxY + .05; }
         next.copy(n.pos); break;
       }
+      const landed = n.kind === "molotov" && (n.pos.y <= .06 || next.y <= .06 || (next.equals(n.pos) && n.vel.y >= 0 && Math.abs(n.vel.y) < 6));
       n.pos.copy(next);
-      if (now < n.at) continue;
+      if (now < n.at && !landed) continue;
       this.nades.splice(i, 1);
       if (n.kind === "he") {
         for (const a of this.actors) { if (!a.alive) continue; const d = a.body.pos.clone().setY(a.body.pos.y + 1).distanceTo(n.pos); if (d < 8 && canSee(n.pos, eyeOf(a), this.boxes)) {
@@ -295,9 +298,17 @@ export class IyGame {
           const facing = aimDir(a.yaw, a.pitch).dot(to.normalize()), secs = (facing > .3 ? 3.8 : facing > -.2 ? 1.8 : .6) * Math.max(.3, 1 - d / 30);
           a.flashedUntil = Math.max(a.flashedUntil, now + secs * 1000);
         }
-      } else this.smokes.push({ pos: n.pos.clone().setY(1.6), until: now + 18000 });
+      } else if (n.kind === "molotov") {
+        let floorY = 0; for (const b of this.boxes) if (n.pos.x > b.minX && n.pos.x < b.maxX && n.pos.z > b.minZ && n.pos.z < b.maxZ && b.maxY <= n.pos.y + .3) floorY = Math.max(floorY, b.maxY);
+        const pos = new THREE.Vector3(n.pos.x, floorY, n.pos.z);
+        if (!this.smokes.some(s => s.pos.clone().setY(pos.y).distanceTo(pos) < 3.6)) this.fires.push({ pos, until: now + 7000, owner: n.owner, nextTick: now });
+      } else { this.fires = this.fires.filter(f => f.pos.distanceTo(n.pos) >= 4); this.smokes.push({ pos: n.pos.clone().setY(1.6), until: now + 18000 }); }
     }
     this.smokes = this.smokes.filter(s => s.until > now);
+    this.fires = this.fires.filter(f => f.until > now);
+    for (const f of this.fires) if (now >= f.nextTick) { f.nextTick = now + 250; // 40 dmg/s inside 2.4 m
+      for (const a of this.actors) { if (!a.alive || Math.hypot(a.body.pos.x - f.pos.x, a.body.pos.z - f.pos.z) > 2.4 || Math.abs(a.body.pos.y - f.pos.y) > 1.2) continue;
+        const dead = applyDamage(a, f.owner, 10, 0, now); this.emit({ e: "hit", by: f.owner.id, v: a.id, dmg: 10, head: false, kill: dead }); if (dead) this.onKill(f.owner, a, "molotov", false); } }
   }
   private seeThroughSmoke(a: THREE.Vector3, b: THREE.Vector3) { const d = b.clone().sub(a), len = d.length(); d.divideScalar(len); return !this.smokes.some(s => { const oc = s.pos.clone().sub(a), t = oc.dot(d); return t > 0 && t < len + 2 && oc.lengthSq() - t * t < 2.8 * 2.8; }); }
 
@@ -333,7 +344,7 @@ export class IyGame {
       if (b.trigger && !frozen && (a.weapon.spec.automatic || a.weapon.sinceShot(now) > a.weapon.spec.fireMs + 40)) this.shoot(a, now, a.yaw, a.pitch);
       if (b.wantsReload && !b.target) { a.weapon.reload(() => undefined); b.wantsReload = false; }
       if (a.team === "attack" && this.droppedBomb && a.body.pos.distanceTo(this.droppedBomb.clone().setY(a.body.pos.y)) < 1.1) { a.hasBomb = true; this.droppedBomb = undefined; world.droppedBomb = undefined; }
-      if (!b.target && b.lastKnown && Math.random() < dt * .08) { const k = (["he", "flash", "smoke"] as const).find(n => a.nades[n]); if (k) { a.pitch = .25; this.throwNade(a, k, now); } }
+      if (!b.target && b.lastKnown && Math.random() < dt * .08) { const k = NADES.find(n => a.nades[n]); if (k) { a.pitch = .25; this.throwNade(a, k, now); } }
       this.footsteps(a, now);
     }
     this.updateNades(dt, now);

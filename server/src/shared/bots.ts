@@ -16,7 +16,7 @@ import type { Match } from "./match.js";
 import type { MapData, Rect } from "./map-data.js";
 import { NavGrid, type Vec2 } from "./nav.js";
 import type { MovementInput } from "./player.js";
-import { inaccuracy, weapons, type WeaponId } from "./weapons.js";
+import { inaccuracy, NADES, weapons, type NadeKind, type WeaponId } from "./weapons.js";
 
 export type BotSkill = "rookie" | "standard" | "veteran" | "elite";
 type Tune = { reaction: number; aimSpeed: number; aimError: number; headChance: number; spray: number; recoilControl: number; fov: number; hearing: number };
@@ -60,7 +60,7 @@ export function makeBrain(actor: Actor, skill: BotSkill, seed: number): Brain {
 }
 
 /** Bot shopping, same prices and team restrictions as the player's buy menu. */
-export function botBuy(a: Actor, buy: (id: WeaponId | "kevlar" | "helmet" | "kit" | "he" | "flash" | "smoke") => boolean, round: number) {
+export function botBuy(a: Actor, buy: (id: WeaponId | "kevlar" | "helmet" | "kit" | NadeKind) => boolean, round: number) {
   const rifle: WeaponId = a.team === "attack" ? "ak" : "m4", smg: WeaponId = a.team === "attack" ? "mx10" : "mp9";
   const eco = a.money < 2000 && !a.primary && round > 1 && round !== 13;
   if (!a.primary && !eco) {
