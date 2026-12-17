@@ -304,11 +304,16 @@ const modeInfo: { id: GameMode; name: string; tag: string; desc: string; control
   { id: "showdown-series", name: "Showdown Series", tag: "Five random duels. First to three.", desc: "Ash deals a random duel each round. First to three round wins owns the street.", controls: ["MOUSE + KEYBOARD", "TOUCH", "FULL CONTROLLER"], difficulty: true },
   { id: "arena-skirmish", name: "Iron Yard", tag: "5v5 tactical shooter.", desc: "A CS-style 5v5 bomb defusal shooter against bots: buy rounds, plant or defuse, four maps including Sandstone.", controls: ["WASD + MOUSE", "ON-SCREEN STICKS", "CONTROLLER"], difficulty: false },
 ];
+const arcadeGames = [
+  { name: "Hell for Leather", tag: "Run the stagecoach till dark.", href: "/arcade/stagecoach/", icon: "arcade-stagecoach" },
+  { name: "Bones", tag: "Poker dice with Ma Calloway.", href: "/arcade/bones/", icon: "arcade-bones" },
+  { name: "Rope 'Em", tag: "Sixty seconds in the corral.", href: "/arcade/corral/", icon: "arcade-corral" },
+];
 function modeSelectView() {
   const info = modeInfo.find(item => item.id === mode) ?? modeInfo[0]!;
   const record = profile.modes[mode];
   const difficulty = (value: AiDifficulty, label: string) => `<button class="seg" data-ai-difficulty="${value}" aria-pressed="${aiDifficulty === value}"${aiDifficulty === value ? " data-selected=\"true\"" : ""}>${label}</button>`;
-  const list = modeInfo.map((item, index) => `<button class="mode-item${item.id === "arena-skirmish" ? " mode-item-yard" : ""}" data-mode="${item.id}" aria-pressed="${mode === item.id}"${mode === item.id ? " data-autofocus" : ""}><span class="mode-num">${String(index + 1).padStart(2, "0")}</span>${modeIcon(item.id)}<span class="mode-text"><span class="mode-name">${item.name}</span><span class="mode-tag">${item.tag}</span></span></button>`).join("");
+  const list = modeInfo.map((item, index) => `<button class="mode-item${item.id === "arena-skirmish" ? " mode-item-yard" : ""}" data-mode="${item.id}" aria-pressed="${mode === item.id}"${mode === item.id ? " data-autofocus" : ""}><span class="mode-num">${String(index + 1).padStart(2, "0")}</span>${modeIcon(item.id)}<span class="mode-text"><span class="mode-name">${item.name}</span><span class="mode-tag">${item.tag}</span></span></button>`).join("") + arcadeGames.map((g, i) => `<a class="mode-item" href="${g.href}"><span class="mode-num">${String(modeInfo.length + i + 1).padStart(2, "0")}</span>${modeIcon(g.icon)}<span class="mode-text"><span class="mode-name">${g.name}</span><span class="mode-tag">${g.tag}</span></span></a>`).join("");
   return layout(`<section class="select-screen"><div class="select-head"><p class="eyebrow">${t("PLAY VS ASH MERCER")}</p><h1>${t("Choose your duel")}</h1></div>
     <div class="select-grid"><div class="mode-list">${list}</div>
     <aside class="mode-detail" aria-live="polite"><div class="detail-top">${modeIcon(info.id)}<div><p class="eyebrow">${mode === "arena-skirmish" ? "SEPARATE FPS MODE" : "SELECTED DUEL"}</p><h2>${info.name}</h2></div></div>
