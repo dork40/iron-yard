@@ -12,6 +12,7 @@ import type { Pad, PadState } from "./pad";
 import type { FpsPlayer } from "./player";
 import type { Characters, ViewModel } from "./render3d";
 import { KillCam } from "./killcam";
+import * as clips from "../services/clips";
 import { earnFromMatch, renderInventory, skinState } from "./skins";
 import { DRILLS, Trainer, type Drill, type TrainerResult } from "./trainer";
 import { weapons, type Team, type WeaponId } from "./weapons";
@@ -74,11 +75,23 @@ export function createModes(ctx: ModeCtx) {
   // ── DOM: overlays + a generic panel for inventory/results ──
   const mpanel = document.createElement("div"); mpanel.className = "iy-panel iy-mpanel"; mpanel.id = "iy-mpanel"; mpanel.hidden = true; root.append(mpanel);
   const kcEl = document.createElement("div"); kcEl.className = "iy-killcam"; kcEl.hidden = true;
-  kcEl.innerHTML = `<div class="iy-kc-bar"><b>KILLCAM</b><span id="iy-kc-name"></span><button class="iy-btn" id="iy-kc-skip">SKIP ▸</button></div><div class="iy-kc-prog"><i id="iy-kc-prog"></i></div>`;
+  kcEl.innerHTML = `<div class="iy-kc-bar"><b>KILLCAM</b><span id="iy-kc-name"></span><button class="iy-btn" id="iy-kc-clip" title="Replay this from the start and save it as a clip (C)">● CLIP IT</button><button class="iy-btn" id="iy-kc-skip">SKIP ▸</button></div><div class="iy-kc-prog"><i id="iy-kc-prog"></i></div>`;
   root.append(kcEl);
   const top3 = document.createElement("div"); top3.className = "iy-top3"; top3.hidden = true; $("iy-hud").append(top3);
   const trainer = new Trainer(ctx, r => trainerDone(r));
   kcEl.querySelector("#iy-kc-skip")!.addEventListener("click", () => kc.stop());
+  // clip the killcam / round replay: restart it from the top while recording the game canvas with the site's local
+  // clips service (MediaRecorder, max 30 s); when it ends the site's clip dock offers Download / Share
+  let clipping = false;
+  function clipReplay() {
+    const a = kc.active, canvas = root.querySelector<HTMLCanvasElement>(".iy-canvas canvas");
+    if (!a || clipping || !canvas || !clips.clipsSupported() || clips.isRecording()) { if (!clips.clipsSupported()) ctx.center("CLIPS AREN'T SUPPORTED IN THIS BROWSER", 1600); return; }
+    a.started = performance.now(); // replay from the beginning
+    if (!clips.start(canvas, 30)) return;
+    clipping = true; kcEl.dataset.rec = "1"; const btn = kcEl.querySelector<HTMLElement>("#iy-kc-clip")!; btn.textContent = "● RECORDING";
+    const prev = a.onEnd; a.onEnd = () => { prev?.(); clipping = false; delete kcEl.dataset.rec; btn.textContent = "● CLIP IT"; void clips.stop(); ctx.center("CLIP SAVED · DOWNLOAD OR SHARE IT FROM THE CLIP DOCK", 2600); };
+  }
+  kcEl.querySelector("#iy-kc-clip")!.addEventListener("click", e => { e.stopPropagation(); clipReplay(); });
 
   // ── menu wiring ──
   const syncMenu = () => {
@@ -202,6 +215,7 @@ export function createModes(ctx: ModeCtx) {
   // ── replay controls (keyboard V = round replay, Space/Esc skip) ──
   const onKey = (e: KeyboardEvent) => {
     if (!ctx.playing()) return;
+    if (kc.active && e.code === "KeyC" && !e.repeat) { clipReplay(); e.stopImmediatePropagation(); return; }
     if (kc.active && (e.code === "Space" || e.code === "Escape" || e.code === "Enter")) { kc.stop(); e.stopImmediatePropagation(); return; }
     if (e.code === "KeyV" && !kc.active && root.querySelector(".iy-replay-btn") && !$("iy-banner").hidden) startReplay();
   };
@@ -273,7 +287,8 @@ export function createModes(ctx: ModeCtx) {
     /** [modes] once per frame while playing (before the sim) */
     frame(now: number, ps: PadState) {
       kc.record(now, ctx.actors());
-      if (kc.active && ps.connected && (ps.a || ps.b)) kc.stop();
+      if (kc.active && ps.connected && ctx.pad.pressed.has("x")) clipReplay();
+      else if (kc.active && ps.connected && (ps.a || ps.b)) kc.stop();
       if (!kc.active && ps.connected && ctx.pad.pressed.has("y") && root.querySelector(".iy-replay-btn") && !$("iy-banner").hidden) startReplay();
     },
     /** [modes] replaces match.tick for non-bomb modes; returns true when handled */
@@ -376,7 +391,7 @@ export function createModes(ctx: ModeCtx) {
         finishNow: () => { if (active === "trainer") trainer.finish(performance.now()); else if (ffa()) finishFfa(ranking()[0]); },
         setLevel: (n: number) => { level.set(ctx.me().id, n); loadout(ctx.me()); },
         killMe: () => { const me = ctx.me(), k = ctx.actors().find(a => a !== me && a.alive && isEnemy(a, me)); if (!k) return false; me.health = 0; me.alive = false; me.deaths++; ctx.kill(k, me, k.weapon.spec.id, true); return true; },
-        replay: () => startReplay(),
+        replay: () => startReplay(), clipReplay: () => clipReplay(), get clipping() { return clipping; },
         /** bomb: kill every enemy (optionally after setting the score to match point) so the real round/match flow runs */
         winRound: (matchPoint = false) => { const m = ctx.match(), me = ctx.me(); if (matchPoint) m.score[me.team] = m.toWin - 1; for (const a of ctx.actors()) if (a.team !== me.team && a.alive) { a.health = 0; a.alive = false; a.deaths++; ctx.kill(me, a, me.weapon.spec.id, false); } },
         inventory: openInventory,
