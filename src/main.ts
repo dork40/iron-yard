@@ -307,6 +307,8 @@ const modeInfo: { id: GameMode; name: string; tag: string; desc: string; control
 const arcadeGames = [
   { name: "Hell for Leather", tag: "Run the stagecoach till dark.", href: "/arcade/stagecoach/", icon: "arcade-stagecoach" },
   { name: "Rope 'Em", tag: "Sixty seconds in the corral.", href: "/arcade/corral/", icon: "arcade-corral" },
+  { name: "Bottle Brawl", tag: "Online saloon brawl, 2-4 players.", href: "/arcade/brawl/", icon: "arcade-brawl" },
+  { name: "Dust Devil Derby", tag: "Online horse race, 2-4 riders.", href: "/arcade/derby/", icon: "arcade-derby" },
 ];
 function modeSelectView() {
   const info = modeInfo.find(item => item.id === mode) ?? modeInfo[0]!;

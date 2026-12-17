@@ -89,7 +89,7 @@ function chrome() {
     b.addEventListener('click', e => { if (e.detail === 0) flip(k); }); // keyboard activation
   }
   bar.addEventListener('pointerdown', e => e.stopPropagation());
-  addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'KeyM') flip('music'); if (e.code === 'KeyN') flip('sound'); });
+  addEventListener('keydown', e => { if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) return; if (e.code === 'KeyM') flip('music'); if (e.code === 'KeyN') flip('sound'); });
   paint();
   return { flip };
 }
@@ -102,7 +102,7 @@ export function makeInput(keys, padMap) {
   const byCode = {};
   for (const [act, codes] of Object.entries(keys)) for (const c of codes) (byCode[c] ||= []).push(act);
   addEventListener('keydown', e => {
-    const acts = byCode[e.code]; if (!acts) return;
+    const acts = byCode[e.code]; if (!acts || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) return;
     e.preventDefault(); if (e.repeat) return;
     ensureAudio(); input.last = 'key';
     for (const a of acts) { if (!held.has(a)) fresh.add(a); held.add(a); }

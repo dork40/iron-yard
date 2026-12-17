@@ -1,0 +1,12 @@
+{
+ "brawl": {
+  "bpm": 156,
+  "bars": 16,
+  "loopSeconds": 24.615385
+ },
+ "derby": {
+  "bpm": 144,
+  "bars": 16,
+  "loopSeconds": 26.666667
+ }
+}
