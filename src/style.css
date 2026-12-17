@@ -114,6 +114,7 @@ body[data-input="kb"] .hint > [data-for="kb"], body[data-input="touch"] .hint > 
 .mode-list { display:grid; gap:2px; border-top:1px solid var(--hair); }
 .mode-item { display:grid; grid-template-columns:34px 40px 1fr; align-items:center; gap:14px; min-height:70px; padding:10px 14px; border:0; border-bottom:1px solid var(--hair); border-radius:0; color:var(--bone); background:transparent; text-align:left; transition:background .15s; }
 .mode-item:hover { background:rgba(236,223,200,.04); }
+a.mode-item { text-decoration:none; }
 .mode-item[aria-pressed="true"] { background:linear-gradient(90deg,rgba(224,102,46,.18),rgba(224,102,46,0) 80%); box-shadow:inset 3px 0 0 var(--ember); }
 .mode-num { color:var(--bone-faint); font:700 12px var(--mono); }
 .mode-item[aria-pressed="true"] .mode-num { color:var(--ember-hot); }
