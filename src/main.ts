@@ -306,7 +306,6 @@ const modeInfo: { id: GameMode; name: string; tag: string; desc: string; control
 ];
 const arcadeGames = [
   { name: "Hell for Leather", tag: "Run the stagecoach till dark.", href: "/arcade/stagecoach/", icon: "arcade-stagecoach" },
-  { name: "Bones", tag: "Poker dice with Ma Calloway.", href: "/arcade/bones/", icon: "arcade-bones" },
   { name: "Rope 'Em", tag: "Sixty seconds in the corral.", href: "/arcade/corral/", icon: "arcade-corral" },
 ];
 function modeSelectView() {

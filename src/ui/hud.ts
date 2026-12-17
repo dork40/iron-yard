@@ -31,7 +31,6 @@ const icons: Record<string, string> = {
   "ghost-challenge": `<path d="M16 54V28a16 16 0 0132 0v26l-6-5-5 5-5-5-5 5-5-5z"/><circle cx="26" cy="28" r="2.5"/><circle cx="38" cy="28" r="2.5"/>`,
   "showdown-series": `<path d="M32 6l6 14 15 1-11 10 4 15-14-8-14 8 4-15-11-10 15-1z"/>`,
   "arcade-stagecoach": `<path d="M10 22h34v18H10z"/><path d="M44 28h8l4 12h-12"/><circle cx="18" cy="46" r="6"/><circle cx="42" cy="46" r="6"/><path d="M14 22l4-8h20l4 8"/>`,
-  "arcade-bones": `<rect x="8" y="20" width="22" height="22" rx="4"/><rect x="34" y="14" width="22" height="22" rx="4" transform="rotate(12 45 25)"/><circle cx="14" cy="26" r="1.8"/><circle cx="24" cy="36" r="1.8"/><circle cx="19" cy="31" r="1.8"/><circle cx="42" cy="22" r="1.8"/><circle cx="49" cy="30" r="1.8"/>`,
   "arcade-corral": `<ellipse cx="32" cy="22" rx="18" ry="9"/><path d="M46 28c4 8 2 18-6 26"/><path d="M8 48h48M8 56h48M14 44v16M50 44v16"/>`,
   "arena-skirmish": `<circle cx="32" cy="32" r="18"/><path d="M32 6v14M32 44v14M6 32h14M44 32h14"/><circle cx="32" cy="32" r="3"/>`,
 };

@@ -44,22 +44,13 @@ ok(await p.evaluate(() => __corral.AIM.x) > x0 + 50, 'corral: left stick moves t
 await press(p, 0); ok(await p.evaluate(() => __corral.S.throws) === 1, 'corral: A throws once (held button does not repeat)');
 await p.close();
 
-p = await open('bones');
-await p.evaluate(() => { localStorage.removeItem('gg-bones-run'); }); await p.reload({ waitUntil: 'load' }); await sleep(800);
-await press(p, 15); await press(p, 0); await sleep(4500);
-ok(await p.evaluate(() => __bones.G.phase) === 'hold', 'bones: d-pad + A picks a stake and deals');
-ok(await p.evaluate(() => __bones.G.bet) === 10, 'bones: d-pad right moved focus to $10');
-await press(p, 0); ok(await p.evaluate(() => __bones.G.player[0].held), 'bones: A holds the focused die');
-await press(p, 3); await sleep(500); ok(['done', 'broke'].includes(await p.evaluate(() => __bones.G.phase)), 'bones: Y stands');
-await p.close();
-
 // audio toggles: music off persists across reloads and pages, sound toggle independent
 p = await open('corral');
 
 const mb = await p.$('.gg-m'); const bb = await mb.boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); await sleep(400);
 ok(await p.evaluate(() => JSON.parse(localStorage.getItem('gg-arcade-audio')).music === false), 'toggles: music off saved');
 ok(await p.evaluate(() => __corral.state) === 'title', 'toggles: tapping the music button does not start the game underneath');
-await p.goto(`${base}/arcade/bones/`, { waitUntil: 'load' }); await sleep(600);
+await p.goto(`${base}/arcade/stagecoach/`, { waitUntil: 'load' }); await sleep(600);
 ok(await p.evaluate(() => document.querySelector('.gg-m').classList.contains('off') && !document.querySelector('.gg-s').classList.contains('off')), 'toggles: music still off on another game, sound still on');
 await p.close();
 await b.close();
