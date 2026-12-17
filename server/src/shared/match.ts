@@ -8,7 +8,7 @@ export const RULES = {
   freeze: 8, buyWindow: 25, round: 115, bombTimer: 40, plantTime: 3.2, defuse: 10, defuseKit: 5, roundEnd: 6,
   startMoney: 800, maxMoney: 16000, winElim: 3250, winObjective: 3500, lossBase: 1400, lossStep: 500, lossMax: 3400, plantBonus: 800,
 };
-export type MatchLength = "short" | "full";
+export type MatchLength = "short" | "full" | "wingman";
 export type RoundPhase = "warmup" | "freeze" | "live" | "planted" | "over" | "halftime" | "finished";
 export type RoundEnd = "elimination" | "bomb" | "defuse" | "time";
 export type MatchEvent =
@@ -28,8 +28,8 @@ export class Match {
   defusing?: { by: Actor; endsAt: number }; planting?: { by: Actor; endsAt: number; site: "A" | "B" };
   lastWinner?: Team; lastReason?: RoundEnd;
   constructor(readonly length: MatchLength, readonly emit: (e: MatchEvent) => void) {}
-  get toWin() { return this.length === "short" ? 7 : 13; }
-  get half() { return this.length === "short" ? 6 : 12; }
+  get toWin() { return this.length === "short" ? 7 : this.length === "wingman" ? 9 : 13; }
+  get half() { return this.length === "short" ? 6 : this.length === "wingman" ? 8 : 12; }
   timeLeft(now: number) { return Math.max(0, (this.phaseEnds - now) / 1000); }
   buyOpen(now: number) { return this.phase === "freeze" || ((this.phase === "live") && now - this.roundStarted < RULES.buyWindow * 1000); }
 

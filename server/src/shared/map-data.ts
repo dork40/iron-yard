@@ -4,7 +4,7 @@
 // Coordinates are three.js world meters: x right, z toward the camera at yaw 0, y up. Rotation is in quarter turns.
 // `server/src/map-data.ts` is a generated copy (npm run sync:maps) so the authority uses the same walls.
 
-export type ArenaMapId = "sandstone" | "iron-yard" | "freight-terminal" | "foundry" | "aim-range";
+export type ArenaMapId = "sandstone" | "iron-yard" | "freight-terminal" | "foundry" | "aim-range" | "cistern" | "aim-yard";
 export type PropId =
   | "container_blue" | "container_red" | "container_green" | "container_orange" | "crate" | "crate_small"
   | "barrel_red" | "barrel_blue" | "barrier" | "sandbags" | "pallets" | "lightpole" | "crane" | "forklift" | "wall"
@@ -137,6 +137,81 @@ function sandstoneBlocks(): Block[] {
   );
   return out;
 }
+
+/** Fill everything that isn't an open walkway with 1 m-grid wall blocks (same approach as Sandstone). */
+function carveBlocks(bounds: [number, number, number, number], open: Rect[], seed: number, mats: Block["m"][], edgeH: number, h: [number, number]): Block[] {
+  const [minX, maxX, minZ, maxZ] = bounds, cols = maxX - minX, rows = maxZ - minZ;
+  const isOpen = (x: number, z: number) => open.some(([a, b, c, d]) => x > a && x < b && z > c && z < d);
+  const solid = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => !isOpen(minX + c + .5, minZ + r + .5)));
+  const used = solid.map(row => row.map(() => false)), out: Block[] = [];
+  let s = seed; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    if (!solid[r][c] || used[r][c]) continue;
+    let w = 1; while (c + w < cols && solid[r][c + w] && !used[r][c + w] && w < 10) w++;
+    let hh = 1; grow: while (r + hh < rows && hh < 10) { for (let k = 0; k < w; k++) if (!solid[r + hh][c + k] || used[r + hh][c + k]) break grow; hh++; }
+    for (let rr = r; rr < r + hh; rr++) for (let k = 0; k < w; k++) used[rr][c + k] = true;
+    const x0 = minX + c, z0 = minZ + r, edge = x0 <= minX || z0 <= minZ || x0 + w >= maxX || z0 + hh >= maxZ;
+    out.push({ x0, x1: x0 + w, z0, z1: z0 + hh, h: edge ? edgeH : h[0] + Math.floor(rnd() * (h[1] - h[0] + 1)), m: mats[Math.floor(rnd() * mats.length)] });
+  }
+  return out;
+}
+
+// ── Cistern (Wingman, 2v2): one bombsite in a walled pumping yard. ~48 x 44 m. T spawn south, CT spawn north-west.
+// Two ways onto A (the long east lane and the short mid tunnel) plus a west flank that loops to CT. Original layout.
+const CISTERN_OPEN: Rect[] = [
+  [-10, 10, 14, 21],   // T spawn
+  [10, 20, 4, 21],     // A long (10 m) ...
+  [12, 20, -7, 4],     // ... turning north into the site
+  [4, 21, -21, -7],    // A site yard (17 x 14)
+  [-4, 2, -2, 14],     // short / mid tunnel (6 m)
+  [-4, 4, -10, -2],    // short -> site connector
+  [-21, -6, -21, -10], // CT spawn
+  [-6, 4, -21, -15],   // CT -> site
+  [-12, -4, -10, -2],  // CT -> mid
+  [-21, -10, -1, 21],  // west flank (T side)
+  [-21, -14, -10, -1], // flank -> CT
+];
+function cisternBlocks(): Block[] {
+  const out = carveBlocks([-24, 24, -22, 22], CISTERN_OPEN, 4419, ["brick", "plaster", "stone", "brick", "metal"], 8, [5, 7]);
+  out.push(
+    // tunnel roof over short, the pump-house (metal shed) roof on site, arches
+    { x0: -4, x1: 2, z0: 2, z1: 12, y: 3.4, h: .6, m: "stone" },
+    { x0: 14, x1: 21, z0: -21, z1: -15, y: 3.2, h: .4, m: "metal" }, { x0: 14, x1: 14.4, z0: -21, z1: -18, h: 3.2, m: "metal" },
+    { x0: 9.6, x1: 20.4, z0: 3.02, z1: 4.98, y: 4, h: 3, m: "stone" },     // arch: long -> site turn
+    { x0: -12.4, x1: -3.6, z0: -11, z1: -9, y: 3.6, h: 3, m: "stone" }, // arch: CT -> mid
+    // raised metal catwalk along the site's west wall (stairs up from the connector)
+    { x0: 4.02, x1: 7, z0: -18, z1: -11.5, h: 1.2, m: "metal", walk: true }, { x0: 4.02, x1: 7, z0: -11.5, z1: -10, h: .8, m: "metal", walk: true }, { x0: 4.02, x1: 7, z0: -10, z1: -8.5, h: .4, m: "metal", walk: true },
+    // low walls (crouch cover) on long
+    { x0: 15, x1: 18, z0: 12, z1: 12.6, h: 1.1, m: "brick" },
+  );
+  return out;
+}
+const cisternProps: Placement[] = [
+  // site: containers (climbable cover), crates, the pump-house barrels
+  { p: "container_orange", x: 12, z: -12, r: 1 }, { p: "crate_stack", x: 18, z: -9, r: 1 }, { p: "crate", x: 9, z: -18 }, { p: "crate", x: 9, z: -18, y: 1.2 },
+  { p: "barrel_blue", x: 17, z: -19.5 }, { p: "barrel_red", x: 18.2, z: -19.6 }, { p: "barrel_blue", x: 19.4, z: -19.4 },
+  // long: car wreck and pallets
+  { p: "car_wreck", x: 13, z: 8 }, { p: "pallets", x: 18.6, z: -3 }, { p: "barrel_wood", x: 11, z: 19.5 },
+  // T spawn / short
+  { p: "crate", x: -8.5, z: 19.5 }, { p: "crate_small", x: -7.4, z: 19.8 }, { p: "forklift", x: 8, z: 19.4, r: 1 }, { p: "sandbags", x: -1, z: -4.6, r: 1 },
+  // flank + CT
+  { p: "container_blue", x: -15.5, z: 10 }, { p: "crate_stack", x: -18, z: -6, r: 1 }, { p: "barrel_red", x: -19.8, z: -19.5 }, { p: "crate", x: -9, z: -19.5 },
+  { p: "lightpole", x: -20.5, z: 14.5 }, { p: "lightpole", x: 19.4, z: 1 },
+];
+
+// ── Aim Yard (1v1 aim duels): a symmetric walled courtyard, crouch walls and pillars, long middle sightline.
+const AIM_YARD_BLOCKS: Block[] = [
+  ...[-1, 1].flatMap(s => [
+    { x0: s * 6 - .4, x1: s * 6 + .4, z0: -4, z1: 4, h: 1.1, m: "brick" as const },             // crouch walls
+    { x0: s * 12 - 1, x1: s * 12 + 1, z0: s * 6 - 1, z1: s * 6 + 1, h: 4, m: "stone" as const },  // pillars (staggered)
+    { x0: s * 12 - 1, x1: s * 12 + 1, z0: -s * 7 - 1, z1: -s * 7 + 1, h: 4, m: "stone" as const },
+    { x0: s * 17 - 3, x1: s * 17 + 3, z0: -.3, z1: .3, h: 2.2, m: "plaster" as const },          // spawn screens
+  ]),
+  { x0: -1.2, x1: 1.2, z0: -1.2, z1: 1.2, h: 2.6, m: "brick" },  // centre block
+  { x0: -23, x1: -22, z0: -15, z1: 15, h: 6, m: "stone" }, { x0: 22, x1: 23, z0: -15, z1: 15, h: 6, m: "stone" },
+  { x0: -22, x1: 22, z0: -15, z1: -14, h: 6, m: "stone" }, { x0: -22, x1: 22, z0: 14, z1: 15, h: 6, m: "stone" },
+];
+
 const sandstoneProps: Placement[] = [
   // long: the blue container behind the doors, A car at the top of long, pit cover
   { p: "container_blue", x: 31, z: 18.5, r: 1, y: .8 }, { p: "car_sedan", x: 41, z: -21, y: .8 }, { p: "crate_stack", x: 42, z: 29, r: 1 },
@@ -233,6 +308,23 @@ export const maps: Record<ArenaMapId, MapData> = {
     sites: [{ name: "A", rect: [-6, 6, -6, 6] }, { name: "B", rect: [10, 20, -20, -10] }], buyZones: { attack: [-20, -10, 12, 20], defend: [10, 20, -20, -12] },
     atmosphere: { skyTop: "#2a2340", skyHorizon: "#e0784a", fog: "#7a4a3c", fogNear: 22, fogFar: 85, sun: "#ff9a5a", sunIntensity: 2.2,
       sunDir: [0.8, 0.22, 0.3], ambient: "#6a5a78", ground: "#3a3331", lampColor: "#ffb36b", exposure: 1.1, night: true },
+  },
+  cistern: {
+    id: "cistern", name: "Cistern", description: "Wingman 2v2: one bombsite by the pump house. Long, short, and a flank.",
+    size: [48, 44], ground: "concrete", blocks: cisternBlocks(), props: cisternProps,
+    playerSpawns: [[-2, 0, 18], [2, 0, 18], [-5, 0, 16], [5, 0, 16]], botSpawns: [[-14, 0, -16], [-11, 0, -18], [-17, 0, -14], [-14, 0, -13]],
+    sites: [{ name: "A", rect: [8, 20, -20, -8] }], buyZones: { attack: [-10, 10, 14, 21], defend: [-21, -6, -21, -10] },
+    atmosphere: { skyTop: "#33476b", skyHorizon: "#e5a57a", fog: "#9c7c6a", fogNear: 30, fogFar: 110, sun: "#ffc08a", sunIntensity: 3.3,
+      sunDir: [0.6, 0.35, 0.5], ambient: "#a3a8bd", ground: "#5a5048", lampColor: "#ffc98a", exposure: 1.22 },
+  },
+  "aim-yard": {
+    id: "aim-yard", name: "Aim Yard", description: "1v1 aim duels: walled courtyard, crouch walls, pillars, one long lane.",
+    size: [44, 28], ground: "concrete", blocks: AIM_YARD_BLOCKS,
+    props: [{ p: "crate", x: -3, z: 9 }, { p: "crate", x: 3, z: -9 }, { p: "barrel_red", x: -8, z: -11 }, { p: "barrel_blue", x: 8, z: 11 }],
+    playerSpawns: [[-19, 0, 4]], botSpawns: [[19, 0, -4]],
+    sites: [], buyZones: { attack: [-22, -14, -14, 14], defend: [14, 22, -14, 14] },
+    atmosphere: { skyTop: "#5d8fc4", skyHorizon: "#e2e6e4", fog: "#ccd4d6", fogNear: 50, fogFar: 160, sun: "#fff3dc", sunIntensity: 3.4,
+      sunDir: [-0.3, 0.8, 0.5], ambient: "#b4c2d0", ground: "#5d5a55", lampColor: "#ffe2b0", exposure: 1.05 },
   },
   // aim trainer range (not a bomb map: the Iron Yard menu hides it from the map list)
   "aim-range": {
