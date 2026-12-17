@@ -41,7 +41,7 @@ export function orderBot(b: Brain, order: BotOrder | undefined, map: MapData, na
   b.order = order; b.path = []; b.nextRepath = 0;
   if (b.state !== "engage" && b.state !== "plant" && b.state !== "defuse") { b.state = b.actor.team === "attack" ? "execute" : "hold"; b.lastKnown = undefined; }
   if (order?.kind === "site") {
-    b.siteFor = order.site; const site = map.sites.find(s => s.name === order.site) ?? map.sites[0], c = center(site.rect), r = site.rect;
+    b.siteFor = order.site; const site = map.sites.find(s => s.name === order.site) ?? map.sites[0]; if (!site) return; const c = center(site.rect), r = site.rect;
     b.goal = nav.snap({ x: c.x + (rnd(b) - .5) * (r[1] - r[0]) * .6, z: c.z + (rnd(b) - .5) * (r[3] - r[2]) * .6 });
   } else if (order?.kind === "hold") b.goal = nav.snap(order.at);
 }
@@ -85,6 +85,8 @@ export function planRound(brains: Brain[], map: MapData, nav: NavGrid) {
     if (b.actor.team === "attack") { b.state = "execute"; b.siteFor = attackSite; }
     else { b.state = "hold"; b.siteFor = d++ % 5 < 3 ? (Math.random() < .5 ? "A" : "B") : (attackSite === "A" ? "B" : "A"); }
     const site = map.sites.find(s => s.name === b.siteFor) ?? map.sites[0];
+    if (!site) { b.state = "hunt"; b.goal = nav.snap({ x: 0, z: 0 }); continue; } // no bombsites (aim maps): just hunt
+    b.siteFor = site.name; // one-site maps (Wingman): everyone plays A
     const c = center(site.rect), r = site.rect;
     // spread out inside the site so they don't stack on one tile
     b.goal = nav.snap({ x: c.x + (rnd(b) - .5) * (r[1] - r[0]) * .7, z: c.z + (rnd(b) - .5) * (r[3] - r[2]) * .7 });

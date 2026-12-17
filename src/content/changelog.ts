@@ -4,6 +4,18 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.5.0",
+    date: "2026-12-16",
+    title: "Iron Yard: Wingman and Aim Duels",
+    sections: [
+      { heading: "New modes", items: [
+        "Wingman: 2v2 bomb defusal on the new Cistern map, one bombsite by the pump house, first to 9 rounds.",
+        "Aim Duel: 1v1 against a bot on the new Aim Yard. Same guns for both, rotating every 3 rounds (rifles, Ranger .50, Lonestar, Yardline, SMGs, Kestrel), instant rounds, first to 10.",
+        "Cistern can also be picked for online rooms.",
+      ] },
+    ],
+  },
+  {
     version: "6.4.0",
     date: "2026-12-16",
     title: "Iron Yard: firebombs and grenade lineups",

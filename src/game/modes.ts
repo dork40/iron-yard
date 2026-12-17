@@ -17,7 +17,7 @@ import { DRILLS, Trainer, type Drill, type TrainerResult } from "./trainer";
 import { weapons, type Team, type WeaponId } from "./weapons";
 import type { World } from "./world";
 
-export type GameMode = "bomb" | "deathmatch" | "armsrace" | "trainer";
+export type GameMode = "bomb" | "wingman" | "duel" | "deathmatch" | "armsrace" | "trainer";
 type ModeOpts = { mode: GameMode; ranked: boolean; drill: Drill };
 const MODE_KEY = "iy-mode-v1";
 export const loadModeOpts = (): ModeOpts => { try { return { mode: "bomb", ranked: false, drill: "flick", ...JSON.parse(localStorage.getItem(MODE_KEY) ?? "{}") }; } catch { return { mode: "bomb", ranked: false, drill: "flick" }; } };
@@ -25,6 +25,8 @@ const saveModeOpts = (o: ModeOpts) => localStorage.setItem(MODE_KEY, JSON.string
 
 export const MODES: { id: GameMode; name: string; desc: string }[] = [
   { id: "bomb", name: "Bomb Defusal", desc: "5v5 rounds, economy, plant or defuse" },
+  { id: "wingman", name: "Wingman", desc: "2v2 on Cistern · one bombsite · first to 9" },
+  { id: "duel", name: "Aim Duel", desc: "1v1 on Aim Yard · rotating guns · first to 10" },
   { id: "deathmatch", name: "Deathmatch", desc: "Free-for-all · 10 min or 50 kills · free guns" },
   { id: "armsrace", name: "Arms Race", desc: "Gun game: every kill upgrades your weapon" },
   { id: "trainer", name: "Aim Trainer", desc: "Flick, reaction, tracking, spray drills" },
@@ -32,6 +34,12 @@ export const MODES: { id: GameMode; name: string; desc: string }[] = [
 export const ARMS_LADDER: WeaponId[] = ["mp9", "mx10", "nova", "m4", "ak", "ssg", "awp", "ranger50", "k12", "p18", "knife"];
 const DM = { kills: 50, ms: 10 * 60_000, bots: 9, respawn: 3000, protect: 2000 };
 const AR_MS = 15 * 60_000;
+// 1v1 aim duels: both players get the same guns, which rotate every 3 rounds; instant rounds, first to 10
+export const DUEL_LOADOUTS: { name: string; primary?: WeaponId; secondary: WeaponId }[] = [
+  { name: "Rifles", primary: "ak", secondary: "ranger50" }, { name: "Ranger .50 only", secondary: "ranger50" }, { name: "Lonestar .338", primary: "awp", secondary: "p18" },
+  { name: "Yardline-4", primary: "m4", secondary: "k12" }, { name: "SMGs", primary: "mp9", secondary: "p18" }, { name: "Kestrel", primary: "ssg", secondary: "ranger50" },
+];
+const DUEL = { toWin: 10, perLoadout: 3, nextRoundMs: 1400 };
 const BOT_NAMES = ["Rook", "Vance", "Mako", "Dune", "Hex", "Kilo", "Brick", "Nova", "Ash", "Juno", "Rhett", "Cole", "Wren", "Sable"];
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]!);
 
@@ -57,7 +65,8 @@ export type Modes = ReturnType<typeof createModes>;
 
 export function createModes(ctx: ModeCtx) {
   const root = ctx.root, $ = (id: string) => root.querySelector<HTMLElement>("#" + id)!;
-  let mo = loadModeOpts(), active: GameMode = "bomb", ranked = false, startedAt = 0, headshots = 0, finished = false;
+  let mo = loadModeOpts(), active: GameMode = "bomb", ranked = false, startedAt = 0, headshots = 0, finished = false, wingman = false;
+  const duel = { score: new Map<number, number>(), round: 0, nextAt: 0 };
   const deadAt = new Map<number, number>(), protectedUntil = new Map<number, number>(), level = new Map<number, number>(), roam = new Map<number, number>();
   const kc = new KillCam(ctx.scene);
   let afterKillcam: (() => void) | undefined;
@@ -129,7 +138,20 @@ export function createModes(ctx: ModeCtx) {
     if (a === ctx.me()) { const p = ctx.player(); p.yaw = a.yaw; p.pitch = 0; ctx.center(active === "armsrace" ? `LEVEL ${(level.get(a.id) ?? 0) + 1} · ${weapons[ARMS_LADDER[level.get(a.id) ?? 0]].name.toUpperCase()}` : `RESPAWNED · ${ctx.touch ? "TAP BUY" : "B"} FOR GUNS`, 1600); }
     const br = ctx.brains().find(b => b.actor === a); if (br) { br.target = undefined; br.path = []; br.lastKnown = undefined; br.state = "hunt"; br.aimYaw = a.yaw; br.aimPitch = 0; roam.set(a.id, 0); }
   }
-  const ranking = () => [...ctx.actors()].sort((x, y) => active === "armsrace" ? ((level.get(y.id) ?? 0) - (level.get(x.id) ?? 0)) || y.kills - x.kills : y.kills - x.kills || x.deaths - y.deaths);
+  function duelRound(now: number) {
+    duel.nextAt = 0; duel.round++;
+    const lo = DUEL_LOADOUTS[Math.floor((duel.round - 1) / DUEL.perLoadout) % DUEL_LOADOUTS.length], d = ctx.world().data;
+    const flip = duel.round % 2 === 0; // swap ends every round
+    for (const a of ctx.actors()) {
+      const s = (a === ctx.me()) !== flip ? d.playerSpawns[0] : d.botSpawns[0];
+      a.body.pos.set(s[0], 0, s[2]); a.body.vel.set(0, 0, 0); a.body.grounded = true; a.body.crouch = 0; a.alive = true; a.health = 100; a.armor = 100; a.helmet = true; a.flashedUntil = 0; a.damageThisRound.clear();
+      a.yaw = Math.atan2(s[0], s[2]); a.pitch = 0; a.ammo = {}; a.nades = {}; a.primary = lo.primary; a.secondary = lo.secondary; ctx.equip(a, lo.primary ? "primary" : "secondary", true);
+      if (a === ctx.me()) { const p = ctx.player(); p.yaw = a.yaw; p.pitch = 0; }
+      const br = ctx.brains().find(b => b.actor === a); if (br) { br.target = undefined; br.path = []; br.lastKnown = ctx.me().body.pos.clone(); br.lastKnownAt = now; br.state = "hunt"; br.aimYaw = a.yaw; br.aimPitch = 0; }
+    }
+    if ((duel.round - 1) % DUEL.perLoadout === 0) ctx.center(`ROUND ${duel.round} · ${lo.name.toUpperCase()}`, 1400);
+  }
+  const ranking = () => [...ctx.actors()].sort((x, y) => active === "duel" ? (duel.score.get(y.id) ?? 0) - (duel.score.get(x.id) ?? 0) : active === "armsrace" ? ((level.get(y.id) ?? 0) - (level.get(x.id) ?? 0)) || y.kills - x.kills : y.kills - x.kills || x.deaths - y.deaths);
 
   // ── stats event ──
   function emit(won: boolean | null, extra: Record<string, unknown> = {}) {
@@ -145,10 +167,10 @@ export function createModes(ctx: ModeCtx) {
 
   // FFA final board / Tab board
   function ffaBoard(final: boolean, title = "") {
-    const me = ctx.me(), rows = ranking().map((a, i) => `<tr class="${a === me ? "me" : ""}${a.alive ? "" : " dead"}"><td>${i + 1}</td><td>${esc(a.name)}</td><td>${active === "armsrace" ? `${(level.get(a.id) ?? 0) + 1} · ${esc(weapons[ARMS_LADDER[level.get(a.id) ?? 0]].name)}` : a.kills}</td><td>${a.kills}</td><td>${a.deaths}</td></tr>`).join("");
+    const me = ctx.me(), rows = ranking().map((a, i) => `<tr class="${a === me ? "me" : ""}${a.alive ? "" : " dead"}"><td>${i + 1}</td><td>${esc(a.name)}</td><td>${active === "armsrace" ? `${(level.get(a.id) ?? 0) + 1} · ${esc(weapons[ARMS_LADDER[level.get(a.id) ?? 0]].name)}` : active === "duel" ? duel.score.get(a.id) ?? 0 : a.kills}</td><td>${a.kills}</td><td>${a.deaths}</td></tr>`).join("");
     const p = $("iy-board");
-    p.innerHTML = `<div class="iy-board-card">${final ? title : `<h2>${active === "armsrace" ? "ARMS RACE" : "DEATHMATCH"} · ${esc(ctx.world().data.name)}</h2>`}
-      <table class="iy-ffa"><tr><th>#</th><th>PLAYER</th><th>${active === "armsrace" ? "LEVEL" : "SCORE"}</th><th>K</th><th>D</th></tr>${rows}</table>
+    p.innerHTML = `<div class="iy-board-card">${final ? title : `<h2>${active === "armsrace" ? "ARMS RACE" : active === "duel" ? "AIM DUEL" : "DEATHMATCH"} · ${esc(ctx.world().data.name)}</h2>`}
+      <table class="iy-ffa"><tr><th>#</th><th>PLAYER</th><th>${active === "armsrace" ? "LEVEL" : active === "duel" ? "ROUNDS" : "SCORE"}</th><th>K</th><th>D</th></tr>${rows}</table>
       ${final ? `<div class="iy-actions"><button class="iy-btn primary" id="iy-again">PLAY AGAIN</button><button class="iy-btn ghost" id="iy-leave" data-back>MAIN MENU</button></div>` : ""}</div>`;
     p.hidden = false;
     if (final) { p.querySelector("#iy-again")!.addEventListener("click", () => { p.hidden = true; ctx.restart(); }); p.querySelector("#iy-leave")!.addEventListener("click", () => { p.hidden = true; ctx.quit(); }); }
@@ -212,12 +234,16 @@ export function createModes(ctx: ModeCtx) {
     get cinematic() { return Boolean(kc.active); }, get trainer() { return trainer; },
     /** [modes] before the match is built: lock in the picked mode and override options */
     adjustOptions<O extends { map: string; skill: BotSkill; teamSize: number; length: string }>(o: O, online = false): O {
-      mo = loadModeOpts(); active = online ? "bomb" : mo.mode; ranked = !online && active === "bomb" && mo.ranked;
+      mo = loadModeOpts(); active = online ? "bomb" : mo.mode; wingman = active === "wingman"; if (wingman) active = "bomb"; // wingman = bomb rules, 2v2, one site
+      ranked = !online && active === "bomb" && !wingman && mo.ranked; duel.score.clear(); duel.round = 0; duel.nextAt = 0;
       root.dataset.mode = active; finished = false; headshots = 0;
       modeRules.ffa = ffa(); modeRules.invulnerable = (a, now) => ffa() && prot(a, now);
       deadAt.clear(); protectedUntil.clear(); level.clear(); roam.clear(); kc.reset(); trainer.stop(); mpanel.hidden = true; top3.hidden = !ffa();
       if (ranked) return { ...o, skill: "veteran", teamSize: 5, length: "full", allies: "bots" }; // ranked always 5v5 with bot teammates
       if (active === "trainer") return { ...o, map: "aim-range", teamSize: 1 };
+      if (wingman) return { ...o, map: "cistern", teamSize: 2, length: "wingman", allies: "bots" };
+      if (active === "duel") return { ...o, map: "aim-yard", teamSize: 1, allies: "none" };
+      if (o.map === "aim-yard") return { ...o, map: "sandstone" };
       if (o.map === "aim-range") return { ...o, map: "iron-yard" };
       return o;
     },
@@ -225,6 +251,7 @@ export function createModes(ctx: ModeCtx) {
     populate(): boolean {
       if (active === "bomb") return false;
       if (active === "trainer") return true;
+      if (active === "duel") { const me = ctx.me(), a = makeActor(100, BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)], me.team === "attack" ? "defend" : "attack", true, ctx.getBoxes); ctx.actors().push(a); ctx.brains().push(makeBrain(a, bySkill(), 4242)); return true; }
       const names = [...BOT_NAMES].sort(() => Math.random() - .5);
       for (let i = 0; i < DM.bots; i++) {
         const team: Team = i % 2 ? "attack" : "defend";
@@ -239,6 +266,7 @@ export function createModes(ctx: ModeCtx) {
       const m = ctx.match(); m.phase = "live"; m.roundStarted = now; m.phaseEnds = now + (active === "deathmatch" ? DM.ms : active === "armsrace" ? AR_MS : 3_600_000); m.bomb = undefined;
       for (const a of ctx.actors()) { a.hasBomb = false; a.money = 16000; a.kills = a.deaths = a.assists = 0; }
       if (active === "trainer") { trainer.start(mo.drill, now); m.phaseEnds = trainer.endsAt === Infinity ? now + 3_600_000 : trainer.endsAt; ctx.center(DRILLS.find(d => d.id === mo.drill)!.desc.toUpperCase(), 2200); return; }
+      if (active === "duel") { m.phaseEnds = now + 3_600_000; duelRound(now); return; }
       for (const a of ctx.actors()) { level.set(a.id, 0); respawn(a, now); }
       ctx.center(active === "deathmatch" ? `DEATHMATCH · FIRST TO ${DM.kills} · ${ctx.touch ? "TAP BUY" : "PRESS B"} FOR ANY GUN` : "ARMS RACE · EVERY KILL UPGRADES YOUR GUN · KNIFE KILL WINS", 3200);
     },
@@ -253,6 +281,7 @@ export function createModes(ctx: ModeCtx) {
       if (active === "bomb") return false;
       if (finished) return true;
       if (active === "trainer") { trainer.tick(now, dt); return true; }
+      if (active === "duel") { if (duel.nextAt && now >= duel.nextAt) duelRound(now); return true; }
       const me = ctx.me();
       for (const a of ctx.actors()) {
         if (active === "deathmatch") a.money = 16000;
@@ -280,6 +309,12 @@ export function createModes(ctx: ModeCtx) {
       kc.kill(now, killer, victim);
       if (killer === me && victim !== me && head) headshots++;
       if (ffa()) deadAt.set(victim.id, now);
+      if (active === "duel" && !finished && !duel.nextAt) {
+        const winner = killer !== victim ? killer : ctx.actors().find(a => a !== victim)!; duel.score.set(winner.id, (duel.score.get(winner.id) ?? 0) + 1);
+        if ((duel.score.get(winner.id) ?? 0) >= DUEL.toWin) { finishFfa(winner); return; }
+        duel.nextAt = now + DUEL.nextRoundMs; ctx.center(`${winner === me ? "ROUND WON" : "ROUND LOST"} · ${duel.score.get(me.id) ?? 0} – ${duel.score.get(ctx.actors().find(a => a !== me)!.id) ?? 0}`, 1200);
+        return;
+      }
       if (active === "armsrace" && killer !== victim && !finished) {
         const lv = level.get(killer.id) ?? 0;
         if (weapon === "knife") { const vl = level.get(victim.id) ?? 0; if (vl > 0) { level.set(victim.id, vl - 1); if (victim === me) ctx.center("KNIFED · DEMOTED A LEVEL", 1800); } }
@@ -287,7 +322,7 @@ export function createModes(ctx: ModeCtx) {
         else { level.set(killer.id, lv + 1); if (killer.alive) loadout(killer); if (killer === me) ctx.center(`LEVEL ${lv + 2}/${ARMS_LADDER.length} · ${weapons[ARMS_LADDER[lv + 1]].name.toUpperCase()}`, 1400); }
       }
       // killcam when you die to someone else
-      if (victim === me && killer !== me && !finished) {
+      if (victim === me && killer !== me && !finished && active !== "duel") {
         const len = ffa() ? DM.respawn - 250 : 4000;
         setTimeout(() => { if (!me.alive && ctx.playing() && kc.startKillcam(performance.now(), killer, victim, len)) { ctx.chars.hidden = true; kcEl.querySelector("#iy-kc-name")!.textContent = `${killer.name} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`; } }, 350);
       }
@@ -317,6 +352,8 @@ export function createModes(ctx: ModeCtx) {
       if (active === "bomb") return;
       const me = ctx.me(), els = (id: string) => $(id);
       if (active === "trainer") { trainer.hud(now); els("iy-phase").textContent = "AIM TRAINER"; return; }
+      if (active === "duel") { const op = ctx.actors().find(a => a !== me); els("iy-s-a").textContent = String(duel.score.get(me.id) ?? 0); els("iy-s-d").textContent = String(op ? duel.score.get(op.id) ?? 0 : 0);
+        els("iy-phase").textContent = `AIM DUEL · TO ${DUEL.toWin} · ${DUEL_LOADOUTS[Math.floor(Math.max(0, duel.round - 1) / DUEL.perLoadout) % DUEL_LOADOUTS.length].name.toUpperCase()}`; els("iy-time").textContent = `R${duel.round}`; return; }
       const rk = ranking(), lead = rk[0];
       els("iy-s-a").textContent = active === "armsrace" ? String((level.get(me.id) ?? 0) + 1) : String(me.kills);
       els("iy-s-d").textContent = active === "armsrace" ? String((level.get(lead.id) ?? 0) + 1) : String(lead.kills);
@@ -328,7 +365,7 @@ export function createModes(ctx: ModeCtx) {
       if (prot(me, now)) els("iy-spec").hidden = false, els("iy-spec").innerHTML = "SPAWN PROTECTION";
     },
     /** [modes] Tab / final board for FFA modes; returns true when handled */
-    board(final: boolean) { if (!ffa() && active !== "trainer") return false; if (active === "trainer") return true; if (!final) ffaBoard(false); return true; },
+    board(final: boolean) { if (active === "duel") { if (!final) ffaBoard(false); return true; } if (!ffa() && active !== "trainer") return false; if (active === "trainer") return true; if (!final) ffaBoard(false); return true; },
     padMenu,
     onQuit() { kc.stop(); kc.reset(); delete root.dataset.cine; trainer.stop(); ctx.chars.hidden = false; kcEl.hidden = true; top3.hidden = true; mpanel.hidden = true; modeRules.ffa = false; finished = true; syncMenu(); },
     testHooks() {
