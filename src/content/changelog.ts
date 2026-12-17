@@ -4,6 +4,23 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.3.0",
+    date: "2026-12-16",
+    title: "Iron Yard: bot takeover, spray patterns, damage numbers",
+    sections: [
+      { heading: "Bot takeover", items: [
+        "Dead and spectating a bot teammate? Press E (X / Square on a controller, TAKE CONTROL on phones) to take it over for the rest of the round: its health, armor, guns, ammo and money. Once per round, not during buy time and not while the bot is planting or defusing.",
+        "Kills you make as a bot count for you and show in the feed as \"You (BOT Name)\". Works online too.",
+        "Team orders now open while you're dead and spectating.",
+      ] },
+      { heading: "Feel", items: [
+        "Every automatic gun has a fixed spray pattern you can learn: the Bramble-47 climbs, hooks left, then swings right. The Spray control drill shows the raw pattern in grey.",
+        "Damage numbers float over whoever you hit; the kill feed shows weapon tags, a headshot icon and assists.",
+        "Footsteps sound like what they're on (metal containers, wooden crates and floors, sand, concrete), come from the right direction in headphones, and are muffled through walls.",
+      ] },
+    ],
+  },
+  {
     version: "6.2.0",
     date: "2026-12-16",
     title: "Iron Yard: Steam Deck controls, knife run, team orders",

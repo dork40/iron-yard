@@ -31,6 +31,7 @@ const msg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("shot"), yaw: num.min(-1e4).max(1e4), pitch: num.min(-2).max(2), vt: num.optional() }),
   z.object({ t: z.literal("buy"), item: z.string().max(16) }),
   z.object({ t: z.literal("reload") }),
+  z.object({ t: z.literal("takeover"), id: z.number().int().min(0).max(1e6) }),
   z.object({ t: z.literal("nade"), k: z.enum(["he", "flash", "smoke"]), yaw: num.min(-1e4).max(1e4), pitch: num.min(-2).max(2) }),
   z.object({ t: z.literal("ping"), c: num, r: num.min(0).max(10_000).optional() }),
 ]);
@@ -140,6 +141,7 @@ export function attachIronYard(origins: string[]) {
       else if (m.t === "shot") g.shot(c.id, m.yaw, m.pitch, m.vt);
       else if (m.t === "buy") g.buyFor(c.id, m.item);
       else if (m.t === "reload") g.reload(c.id);
+      else if (m.t === "takeover") g.takeover(c.id, m.id);
       else if (m.t === "nade") g.nade(c.id, m.k, m.yaw, m.pitch);
     });
     ws.on("close", () => { clearInterval(hb); leave(c); });
@@ -158,7 +160,7 @@ export function attachIronYard(origins: string[]) {
         const ev = g.events.splice(0);
         for (const c of r.conns) {
           const fix = g.fixes.get(c.id); if (fix) { g.fixes.delete(c.id); send(c, { t: "fix", s: fix.s, p: fix.p }); }
-          send(c, g.snapshot(c.id, now, ev.filter(e => !(e.e === "throw" && e.id === c.id))));
+          send(c, g.snapshot(c.id, now, ev.filter(e => !(e.e === "throw" && (e.id === c.id || e.id === g.ctrl.get(c.id))))));
         }
       }
       if (g.ended && g.match.phase === "finished" && !r.idleSince) r.idleSince = Date.now();
@@ -168,5 +170,5 @@ export function attachIronYard(origins: string[]) {
       if (!g.ended) r.idleSince = 0;
     }
   }, 1000 / TICK).unref();
-  return { wss, stats: () => ({ iyRegion: REGION, iyCodePrefix: CODE_PREFIX, iyRooms: rooms.size, iyPlayers: [...rooms.values()].reduce((n, r) => n + r.conns.length, 0) }) };
+  return { wss, stats: () => ({ iyFeatures: ["takeover"], iyRegion: REGION, iyCodePrefix: CODE_PREFIX, iyRooms: rooms.size, iyPlayers: [...rooms.values()].reduce((n, r) => n + r.conns.length, 0) }) };
 }

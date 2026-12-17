@@ -68,8 +68,10 @@ export function arenaView() {
     <div class="iy-scope" id="iy-scope" hidden></div>
     <div class="iy-flash" id="iy-flash"></div>
     <div class="iy-spec" id="iy-spec" hidden></div>
+    <div class="iy-takeover" id="iy-takeover" hidden></div>
     <button class="iy-touch-pause" id="iy-touch-pause" aria-label="Menu">❚❚</button>
     <button class="iy-touch-buy" id="iy-touch-buy">BUY</button>
+    <button class="iy-touch-takeover" id="iy-touch-takeover" hidden>TAKE CONTROL</button>
     <button class="iy-touch-orders" id="iy-touch-orders">ORDERS</button>
   </div>
   <div class="iy-touch" id="iy-touch" hidden>
@@ -158,6 +160,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       const n = team === opts.side ? (opts.allies === "none" ? 0 : opts.teamSize - 1) : opts.teamSize; // allies "none" = no bot teammates
       for (let i = 0; i < n; i++) { const a = makeActor(id++, names[id % names.length], team, true, getBoxes); actors.push(a); brains.push(makeBrain(a, opts.skill, 1000 + id * 7919)); }
     }
+    origMe = undefined; parkedBrain = undefined; takenRound = -1;
     match = new Match(opts.length, onMatchEvent);
     shots = hits = kills = 0; ended = false;
     match.startRound(performance.now(), actors); spawnAll(); if (!online) modes.afterStart(performance.now()); // [modes]
@@ -295,7 +298,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // ── kills, feed, hit feedback ──
   const feed = $("iy-feed");
   function onKill(killer: Actor, victim: Actor, weapon: WeaponId, head: boolean, via?: "he" | "molotov") {
-    if (killer !== victim) killer.kills++; if (killer.team !== victim.team) killer.money = Math.min(RULES.maxMoney, killer.money + (via ? 300 : weapons[weapon].killReward));
+    if (killer !== victim) creditFor(killer).kills++; if (killer.team !== victim.team) killer.money = Math.min(RULES.maxMoney, killer.money + (via ? 300 : weapons[weapon].killReward));
     for (const [aid, dmg] of victim.damageThisRound) if (aid !== killer.id && dmg >= 40) { const as = actors.find(x => x.id === aid); if (as) as.assists++; }
     if (killer === me) kills++;
     if (victim.hasBomb) { victim.hasBomb = false; droppedBomb = victim.body.pos.clone(); placeBombModel(droppedBomb, false); }
@@ -357,7 +360,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // ── round events ──
   function onMatchEvent(e: MatchEvent) {
     const now = performance.now();
-    if (e.type === "phase" && e.phase === "freeze") { spawnAll(); center(`ROUND ${match.round} · ${touchDevice ? "TAP BUY" : ps0()} TO BUY`, 2600); sfx.ui("round"); }
+    if (e.type === "phase" && e.phase === "freeze") { releaseTakeover(); spawnAll(); center(`ROUND ${match.round} · ${touchDevice ? "TAP BUY" : ps0()} TO BUY`, 2600); sfx.ui("round"); }
     if (e.type === "phase" && e.phase === "live") { closePanel("iy-buy"); center(me.team === "attack" ? (me.hasBomb ? "YOU HAVE THE BOMB — PLANT IT ON A OR B" : "GO! TAKE A SITE") : "GO! DEFEND THE SITES", 2400); }
     if (e.type === "planted") { placeBombModel(new THREE.Vector3(match.bomb!.x, match.bomb!.y, match.bomb!.z), true); center(`BOMB PLANTED AT ${e.site}`, 3000); sfx.beep(undefined, true); }
     if (e.type === "defused") center("BOMB DEFUSED", 3000);
@@ -372,7 +375,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     }
     if (e.type === "swap") center("HALF TIME — SWITCHING SIDES", 4000);
     if (e.type === "match-over") {
-      ended = true; const won = e.winner === me.team;
+      releaseTakeover(); ended = true; const won = e.winner === me.team;
       const note = modes.onMatchOver(won); // [modes] stats event + crates
       setTimeout(() => { showBoard(true, won); if (note) $("iy-board").querySelector(".iy-board-card > p")?.insertAdjacentHTML("afterend", note); onComplete({ won, accuracy: shots ? hits / shots : 0, eliminations: kills }); }, 2500);
     }
@@ -480,7 +483,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (e.code === "KeyZ") { radioOpen(); return; }
     if (e.code === "KeyB") { if ($("iy-buy").hidden) openBuy(); else closePanel("iy-buy"); }
     if (e.code === "Tab") showBoard(false);
-    if (!me.alive) { if (e.code === "Space" || e.code === "Mouse0") nextSpec(); return; }
+    if (!me.alive) { if (e.code === "Space" || e.code === "Mouse0") nextSpec(); if (e.code === "KeyE") tryTakeover(); return; }
     if (e.code === settings.bindings.reload) reload(me);
     if (e.code === "Digit1") equip(me, "primary"); if (e.code === "Digit2") equip(me, "secondary"); if (e.code === "Digit3") equip(me, "melee");
     if (e.code === "Digit4" || e.code === "KeyG") { const k = (["he", "flash", "smoke"] as const).find(n => me.nades[n]); if (k) throwNade(me, k, performance.now()); }
@@ -522,7 +525,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     const t = btn.dataset.t!;
     btn.addEventListener("pointerdown", e => { e.preventDefault(); btn.setPointerCapture(e.pointerId); btn.classList.add("on");
       if (t === "fire") { touch.fire = true; firedThisPress = false; } if (t === "ads") toggleScope(); if (t === "jump") touch.jump = true; if (t === "crouch") touch.crouch = !touch.crouch;
-      if (t === "reload") reload(me); if (t === "use") touch.use = true; if (t === "swap") cycle(1);
+      if (t === "reload") reload(me); if (t === "use") touch.use = true; if (t === "swap") { if (me.alive) cycle(1); else nextSpec(); }
       if (t === "nade") { const k = (["he", "flash", "smoke"] as const).find(n => me.nades[n]); if (k) throwNade(me, k, performance.now()); }
       if (navigator.vibrate && settings.touch.haptics) navigator.vibrate(8); });
     const up = () => { btn.classList.remove("on"); if (t === "fire") touch.fire = false; if (t === "jump") touch.jump = false; if (t === "use") touch.use = false; if (t === "crouch") btn.classList.toggle("on", touch.crouch); };
@@ -532,6 +535,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // touch: ORDERS button toggles the radio, tap a row to pick (pointerdown: the HUD re-renders under taps)
   $("iy-touch-orders").addEventListener("pointerdown", e => { e.preventDefault(); if ($("iy-radio").hidden) radioOpen(); else radioClose(); });
   $("iy-radio-list").addEventListener("pointerdown", e => { const li = (e.target as HTMLElement).closest("li"); if (!li) return; e.preventDefault(); radioPick([...li.parentElement!.children].indexOf(li)); });
+  $("iy-touch-takeover").addEventListener("pointerdown", e => { e.preventDefault(); tryTakeover(); });
   $("iy-touch-buy").addEventListener("click", () => ($("iy-buy").hidden ? openBuy() : closePanel("iy-buy")));
 
   // ── panels ──
@@ -587,7 +591,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   let padWas = false, orderLabel = "";
   const myBots = () => brains.filter(b => b.actor.team === me.team && b.actor.alive && b.actor !== me);
   function radioOpen(fromPad = false) {
-    if (!playing || paused || net.active || modes.ffa || !me.alive) return;
+    if (!playing || paused || net.active || modes.ffa) return; // works while dead/spectating too
     if (!myBots().length) { center("NO BOT TEAMMATES ALIVE", 1400); return; }
     const pd = fromPad;
     $("iy-radio-list").innerHTML = RADIO.map((r, i) => `<li><kbd>${pd ? r.pad : i + 1}</kbd>${r.label}</li>`).join("");
@@ -609,7 +613,45 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   }
   function clearOrders() { orderLabel = ""; $("iy-order").hidden = true; radioClose(); }
 
-  function quit() { clearOrders(); modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
+  // ── bot takeover (CS2): while dead, take over the living bot teammate you're spectating, once per round ──
+  let origMe: Actor | undefined, parkedBrain: Brain | undefined, botRealName = "", takenRound = -1;
+  const spectated = () => actors.filter(a => a.team === me.team && a.alive && a !== me)[specTarget];
+  function takeoverTarget(): Actor | undefined {
+    if (!playing || paused || ended || me.alive || modes.mode !== "bomb" || modes.cinematic) return undefined;
+    if (match.phase !== "live" && match.phase !== "planted") return undefined; // not in freeze time or after the round is decided
+    if (takenRound === match.round || origMe) return undefined; // once per round
+    const t = spectated(); if (!t || !t.isBot || !t.alive) return undefined;
+    if (match.planting?.by === t || match.defusing?.by === t) return undefined; // not mid plant/defuse
+    return t;
+  }
+  function tryTakeover() {
+    const t = takeoverTarget(); if (!t) return false;
+    if (net.active) { net.takeover(t.id); return true; } // the server validates and answers with a takeover event
+    applyTakeover(me, t); return true;
+  }
+  /** Swap the player into bot `t` (body, health, armor, guns, ammo, money stay the bot's). */
+  function applyTakeover(human: Actor, t: Actor) {
+    if (human !== me) { // another player online took over a bot: just tag it
+      t.name = `${human.name} (BOT ${t.name})`; return;
+    }
+    origMe = me; botRealName = t.name; takenRound = match.round;
+    const bi = brains.findIndex(b => b.actor === t); if (bi >= 0) parkedBrain = brains.splice(bi, 1)[0];
+    t.name = `${origMe.name} (BOT ${botRealName})`; t.isBot = false;
+    me = t; player.body = t.body; player.yaw = t.yaw; player.pitch = t.pitch; camFootY = t.body.pos.y; punch.set(0, 0); viewKick.set(0, 0);
+    scopeLevel = 0; adsHeld = false; fireHeld = false; firedThisPress = true; specTarget = 0;
+    void vm.equip(t.weapon.spec.id, performance.now()); sfx.reloadSound("rack"); modes.kc.stop();
+    center(`YOU TOOK CONTROL OF ${botRealName.toUpperCase()}`, 2200); lockPointer();
+  }
+  /** Hand the bot back to the AI and put the player back in their own body (round end / leaving). */
+  function releaseTakeover() {
+    if (!origMe) return; const t = me;
+    t.name = botRealName; t.isBot = true; if (parkedBrain) { brains.push(parkedBrain); parkedBrain.target = undefined; parkedBrain.path = []; }
+    me = origMe; origMe = undefined; parkedBrain = undefined; player.body = me.body;
+  }
+  /** kills made while controlling a bot count for the player (CS2) */
+  const creditFor = (killer: Actor) => (origMe && killer === me ? origMe : killer);
+
+  function quit() { releaseTakeover(); takenRound = -1; clearOrders(); modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
 
   // settings panel
   function renderSettings() {
@@ -674,7 +716,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       else if (d.has("down")) radioPick(4); else if (d.has("left")) radioPick(5); else if (ps.b) radioClose();
       for (const k of ["up", "right", "down", "left", "x", "y", "b"]) d.delete(k);
       ps = { ...ps, reload: false, next: false, knife: false, use: false, crouch: false, dpad: { up: false, down: false, left: false, right: false }, b: false };
-    } else if (ps.dpad.up && $("iy-buy").hidden && me?.alive) radioOpen(true);
+    } else if (ps.dpad.up && $("iy-buy").hidden && me) radioOpen(true);
+    if (me && !me.alive && ps.connected && pad.pressed.has("x") && $("iy-radio").hidden) tryTakeover(); // X / Square while spectating
+    if (me && !me.alive && ps.connected && pad.pressed.has("y") && $("iy-radio").hidden && !modes.cinematic) nextSpec();
     // gamepad: buy menu navigation
     if (!$("iy-buy").hidden && ps.connected) {
       const items = buyItems(), cols = 6;
@@ -823,7 +867,10 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     els.slots.innerHTML = [watch.primary && `<span class="${watch.slot === "primary" ? "on" : ""}">1 ${weapons[watch.primary].name}</span>`, `<span class="${watch.slot === "secondary" ? "on" : ""}">2 ${weapons[watch.secondary].name}</span>`, `<span class="${watch.slot === "melee" ? "on" : ""}">3 Knife</span>`,
       ...(["he", "flash", "smoke"] as const).filter(n => watch.nades[n]).map(n => `<span>${{ he: "HE", flash: "FLASH", smoke: "SMOKE" }[n]} ×${watch.nades[n]}</span>`)].filter(Boolean).join("");
     els.bomb.hidden = !watch.hasBomb;
-    els.spec.hidden = me.alive; if (!me.alive) els.spec.innerHTML = `SPECTATING <b>${esc(watch.name)}</b> · ${touchDevice ? "tap SWAP" : "Space"} for next`;
+    els.spec.hidden = me.alive; if (!me.alive) els.spec.innerHTML = `SPECTATING <b>${esc(watch.name)}</b> · ${touchDevice ? "tap SWAP" : pad.state.connected ? "Y" : "Space"} for next`;
+    const tk = takeoverTarget(), tkEl = $("iy-takeover"), tkBtn = $("iy-touch-takeover");
+    tkEl.hidden = !tk || (touchDevice && !pad.state.connected); tkBtn.hidden = !tk || !touchDevice;
+    if (tk) { const key = pad.state.connected ? "<kbd>X</kbd>" : "<kbd>E</kbd>"; tkEl.innerHTML = `Press ${key} to take control of <b>${esc(tk.name)}</b>`; tkBtn.textContent = `TAKE CONTROL · ${tk.name.toUpperCase()}`; }
     drawRadar(watch); modes.hud(now); // [modes]
   }
   function drawRadar(watch: Actor) {
@@ -852,6 +899,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     flash: secs => flash(secs, performance.now()), throwNade: (a, k) => throwNade(a, k, performance.now()), using: () => keys.has("KeyE") || touch.use,
     remoteShot: (a, ends, w) => { const now = performance.now(), spec = weapons[w]; for (const e of ends) if (spec.slot !== "melee") { fx.tracer(eyeOf(a), e, now); fx.impact(e, undefined, now); } sfx.gunshot(spec.slot === "melee" ? "knife" : w === "awp" || w === "ssg" ? "sniper" : w === "nova" ? "shotgun" : w === "ranger50" ? "deagle" : spec.sound, soundAt(a.body.pos)); },
     setDroppedBomb: p => { if (match?.bomb) return; if (p && !droppedBomb?.equals(p)) { droppedBomb = p; placeBombModel(p, false); } else if (!p && droppedBomb) { droppedBomb = undefined; bombObj?.removeFromParent(); bombObj = undefined; } },
+    takeover: (h, b) => applyTakeover(h, b),
     startOnline: s => { root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); startMatch(s); }, quit });
   show("menu");
   raf = requestAnimationFrame(frame);
@@ -864,7 +912,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     buy: (id: WeaponId | Gear) => buy(me, id), start: startMatch, skipFreeze: () => { if (match) match.phaseEnds = performance.now(); },
     fire: (v: boolean) => { fireHeld = v; firedThisPress = false; }, key: (code: string, down: boolean) => (down ? keys.add(code) : keys.delete(code)),
     teleport: (x: number, z: number, y = 0) => me.body.pos.set(x, y, z), god: () => { me.health = 99999; },
-    surface: () => surfaceUnder(me), stepLog, actorAt: (id: number, x: number, z: number, y = 0) => { const a = actors.find(q => q.id === id); a?.body.pos.set(x, y, z); return Boolean(a); },
+    surface: () => surfaceUnder(me), stepLog,
+    takeover: () => tryTakeover(), get tk() { return { target: takeoverTarget()?.name ?? null, controlling: origMe ? me.name : null, meId: me.id, origKills: origMe?.kills ?? null, round: match.round, phase: match.phase }; },
+    radioOpen: () => radioOpen(), radioVisible: () => !$("iy-radio").hidden, actorAt: (id: number, x: number, z: number, y = 0) => { const a = actors.find(q => q.id === id); a?.body.pos.set(x, y, z); return Boolean(a); },
     get actors() { return actors.map(a => ({ id: a.id, name: a.name, team: a.team, alive: a.alive, hp: a.health, kills: a.kills, deaths: a.deaths, pos: a.body.pos.toArray() })); },
     feed: () => [...feed.children].map(r => (r as HTMLElement).innerText), nums: () => nums.map(n => n.el.textContent), numLog, slowNums: (ms: number) => { numMs = ms; },
     spray: () => me.weapon.sprayNow(performance.now()),

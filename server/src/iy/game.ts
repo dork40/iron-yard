@@ -32,6 +32,8 @@ export class IyGame {
   /** per-human private events (fixes) */
   fixes = new Map<number, { s: number; p: [number, number, number] }>();
   history: HistFrame[] = [];
+  /** bot takeover: human id -> the bot actor id they control this round; parked bot brains; round each human last took over */
+  ctrl = new Map<number, number>(); parked = new Map<number, Brain>(); tookRound = new Map<number, number>();
   lagComp = { shots: 0, rewound: 0, avgRewindMs: 0 };
 
   constructor(readonly mode: NetMode, map: ArenaMapId, roster: RosterEntry[], readonly skill: BotSkillId = "standard") {
@@ -51,10 +53,37 @@ export class IyGame {
   get actors() { return this.seats.map(s => s.actor); }
   get toWin() { return this.mode === "bomb" ? this.match.toWin : DM_KILLS; }
   seat(id: number) { return this.seats.find(s => s.actor.id === id); }
+  /** the seat a connection drives: its own, or the bot it took over */
+  seatFor(id: number) { return this.seat(this.ctrl.get(id) ?? id); }
+  controlledBy(actorId: number) { for (const [h, b] of this.ctrl) if (b === actorId) return this.seat(h)?.actor; return undefined; }
+  /** CS2 bot takeover: validated here (dead, same team, bot alive, not planting/defusing, live round, once per round). */
+  takeover(id: number, botId: number) {
+    const hs = this.seat(id), bs = this.seat(botId), m = this.match;
+    if (this.mode !== "bomb" || !hs || !hs.human || hs.actor.alive || this.ctrl.has(id)) return false;
+    if (!bs || bs.human || !bs.actor.isBot || !bs.actor.alive || bs.actor.team !== hs.actor.team) return false;
+    if (m.phase !== "live" && m.phase !== "planted") return false;
+    if (this.tookRound.get(id) === m.round) return false;
+    if (m.planting?.by === bs.actor || m.defusing?.by === bs.actor) return false;
+    const bi = this.brains.findIndex(b => b.actor === bs.actor); if (bi >= 0) this.parked.set(botId, this.brains.splice(bi, 1)[0]);
+    this.ctrl.set(id, botId); this.tookRound.set(id, m.round);
+    const now = performance.now();
+    Object.assign(bs, { human: true, input: undefined, pendingShots: [], lastPosAt: now, seq: 0, accSeq: 0, seqT0: 0, seq0: 0 });
+    this.emit({ e: "takeover", id, bot: botId });
+    return true;
+  }
+  /** round over / player left: bots go back to their AI */
+  releaseAll() {
+    for (const [h, b] of this.ctrl) {
+      const bs = this.seat(b), hs = this.seat(h); if (bs) { bs.human = false; bs.input = undefined; bs.pendingShots = []; }
+      const br = this.parked.get(b); if (br) { br.target = undefined; br.path = []; this.brains.push(br); }
+      if (hs) Object.assign(hs, { seq: Math.max(hs.seq, bs?.seq ?? 0), accSeq: 0, seqT0: 0, seq0: 0, input: undefined });
+    }
+    this.ctrl.clear(); this.parked.clear();
+  }
   emit(e: NetEvent) { this.events.push(e); }
 
   /** A human left: a bot takes over their body. */
-  botify(id: number) { const s = this.seat(id); if (!s || !s.human) return; s.human = false; s.actor.isBot = true; s.actor.name += " (bot)"; const b = makeBrain(s.actor, this.skill, 77 + id); b.aimYaw = s.actor.yaw; this.brains.push(b); }
+  botify(id: number) { if (this.ctrl.has(id)) this.releaseAll(); const s = this.seat(id); if (!s || !s.human) return; s.human = false; s.actor.isBot = true; s.actor.name += " (bot)"; const b = makeBrain(s.actor, this.skill, 77 + id); b.aimYaw = s.actor.yaw; this.brains.push(b); }
   humans() { return this.seats.filter(s => s.human).length; }
 
   // ── spawning ──
@@ -80,6 +109,7 @@ export class IyGame {
     this.emit({ e: "spawn", id: a.id, p: [r2(x), r2(y), r2(z)], yaw: r2(yaw) });
   }
   private spawnAll() {
+    this.releaseAll();
     let ai = 0, di = 0;
     for (const a of this.actors) this.spawn(a, true, a.team === "attack" ? ai++ : di++);
     planRound(this.brains, this.data, this.nav);
@@ -167,7 +197,7 @@ export class IyGame {
     return true;
   }
   private onKill(killer: Actor, victim: Actor, weapon: WeaponId | string, head: boolean) {
-    killer.kills++;
+    (this.controlledBy(killer.id) ?? killer).kills++; // kills made while controlling a bot count for the player
     if (killer.team !== victim.team && this.mode === "bomb") killer.money = Math.min(RULES.maxMoney, killer.money + (weapons[weapon as WeaponId]?.killReward ?? 300));
     for (const [aid, dmg] of victim.damageThisRound) if (aid !== killer.id && dmg >= 40) { const as = this.actors.find(x => x.id === aid); if (as) as.assists++; }
     if (victim.hasBomb) { victim.hasBomb = false; this.droppedBomb = victim.body.pos.clone(); }
@@ -197,7 +227,7 @@ export class IyGame {
 
   // ── human input ──
   input(id: number, inp: Omit<HumanInput, "at">) {
-    const s = this.seat(id); if (!s || !s.human) return;
+    const s = this.seatFor(id); if (!s || !s.human) return;
     const a = s.actor, now = performance.now();
     if (inp.s <= s.seq) return; // duplicate / reordered command
     const steps = s.accSeq ? inp.s - s.accSeq : 1; s.seq = inp.s; // steps since the last ACCEPTED position
@@ -227,11 +257,11 @@ export class IyGame {
       if (inp.use && this.match.phase === "planted" && this.match.bomb && a.team === "defend" && Math.hypot(a.body.pos.x - this.match.bomb.x, a.body.pos.z - this.match.bomb.z) < 1.5) this.match.beginDefuse(a, now); else this.match.cancelDefuse(a);
     }
   }
-  shot(id: number, yaw: number, pitch: number, vt?: number) { const s = this.seat(id); if (s?.human && s.actor.alive && s.pendingShots.length < 4) s.pendingShots.push({ yaw, pitch, vt }); }
-  reload(id: number) { const a = this.seat(id)?.actor; if (a?.alive) a.weapon.reload(() => undefined); }
-  buyFor(id: number, item: string) { const a = this.seat(id)?.actor; if (a && this.canBuy(a, performance.now())) this.buy(a, item); }
+  shot(id: number, yaw: number, pitch: number, vt?: number) { const s = this.seatFor(id); if (s?.human && s.actor.alive && s.pendingShots.length < 4) s.pendingShots.push({ yaw, pitch, vt }); }
+  reload(id: number) { const a = this.seatFor(id)?.actor; if (a?.alive) a.weapon.reload(() => undefined); }
+  buyFor(id: number, item: string) { const a = this.seatFor(id)?.actor; if (a && this.canBuy(a, performance.now())) this.buy(a, item); }
   nade(id: number, kind: "he" | "flash" | "smoke", yaw: number, pitch: number) {
-    const a = this.seat(id)?.actor; if (!a?.alive || !(a.nades[kind] ?? 0) || this.match.phase === "freeze") return;
+    const a = this.seatFor(id)?.actor; if (!a?.alive || !(a.nades[kind] ?? 0) || this.match.phase === "freeze") return;
     a.yaw = yaw; a.pitch = pitch; this.throwNade(a, kind, performance.now());
   }
   private throwNade(a: Actor, kind: "he" | "flash" | "smoke", now: number) {
@@ -318,11 +348,11 @@ export class IyGame {
 
   // ── snapshots ──
   snapshot(forId: number, now: number, events: NetEvent[]): Snapshot {
-    const m = this.match, me = this.seat(forId)?.actor;
+    const m = this.match, me = this.seatFor(forId)?.actor;
     const a: PackedActor[] = this.actors.map(x => [x.id, r2(x.body.pos.x), r2(x.body.pos.y), r2(x.body.pos.z), r2(x.yaw), r2(x.pitch), r2(x.body.crouch), x.alive ? 1 : 0, Math.ceil(x.health), Math.ceil(x.armor), x.helmet ? 1 : 0, x.weapon.spec.id, x.money, x.kills, x.deaths, x.assists, x.hasBomb ? 1 : 0, x.team === "attack" ? 0 : 1]);
     const job = m.planting ? { id: m.planting.by.id, kind: "plant" as const, left: Math.max(0, (m.planting.endsAt - now) / 1000), total: RULES.plantTime } : m.defusing ? { id: m.defusing.by.id, kind: "defuse" as const, left: Math.max(0, (m.defusing.endsAt - now) / 1000), total: m.defusing.by.kit ? RULES.defuseKit : RULES.defuse } : undefined;
     return {
-      t: "snap", st: Math.round(now * 10) / 10, ack: this.seat(forId)?.seq ?? 0, pg: this.seats.filter(s => s.human).map(s => [s.actor.id, Math.round(s.ping)] as [number, number]), ph: m.phase, left: r2(m.timeLeft(now)), buyLeft: this.mode === "dm" ? 999 : r2(Math.max(0, (m.roundStarted + RULES.buyWindow * 1000 - now) / 1000)), rnd: m.round,
+      t: "snap", st: Math.round(now * 10) / 10, ack: this.seatFor(forId)?.seq ?? 0, pg: this.seats.filter(s => s.human).map(s => [s.actor.id, Math.round(s.ping)] as [number, number]), ph: m.phase, left: r2(m.timeLeft(now)), buyLeft: this.mode === "dm" ? 999 : r2(Math.max(0, (m.roundStarted + RULES.buyWindow * 1000 - now) / 1000)), rnd: m.round,
       sc: this.mode === "dm" ? { ...this.dmScore } : { ...m.score },
       ...(m.bomb ? { bomb: { p: [r2(m.bomb.x), r2(m.bomb.y), r2(m.bomb.z)] as [number, number, number], site: m.bomb.site, left: r2((m.bomb.explodesAt - now) / 1000) } } : {}),
       ...(this.droppedBomb ? { dropped: [r2(this.droppedBomb.x), r2(this.droppedBomb.y), r2(this.droppedBomb.z)] as [number, number, number] } : {}),
