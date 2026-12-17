@@ -170,5 +170,5 @@ export function attachIronYard(origins: string[]) {
       if (!g.ended) r.idleSince = 0;
     }
   }, 1000 / TICK).unref();
-  return { wss, stats: () => ({ iyFeatures: ["takeover", "molotov", "cistern"], iyRegion: REGION, iyCodePrefix: CODE_PREFIX, iyRooms: rooms.size, iyPlayers: [...rooms.values()].reduce((n, r) => n + r.conns.length, 0) }) };
+  return { wss, stats: () => ({ iyFeatures: ["takeover", "molotov", "cistern", "kasbah"], iyRegion: REGION, iyCodePrefix: CODE_PREFIX, iyRooms: rooms.size, iyPlayers: [...rooms.values()].reduce((n, r) => n + r.conns.length, 0) }) };
 }
