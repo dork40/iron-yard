@@ -33,7 +33,7 @@ import { mountSiteExtras } from "./ui/whatsnew";
 import type { AiDifficulty, DuelResult, DirectGameMode, GameMode, LocalModeStats, MultiplayerGameMode, MultiplayerRound, PlayerProfile, Room, Round, RpsChoice } from "./types";
 
 type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile" | "leaderboard" | "daily" | "stats";
-const appVersion = "6.5.0";
+const appVersion = "6.6.0";
 initErrorReporting(appVersion);
 registerServiceWorker();
 const root = document.querySelector<HTMLDivElement>("#app")!;
@@ -1761,6 +1761,7 @@ window.addEventListener("iy:match-end", event => {
   const bot = botRatingFor(detail.botSkill);
   const rating = cloud.user() ? cloud.rating().rating : local.rating;
   const next = nextRating(rating, bot, result);
+  window.dispatchEvent(new CustomEvent("iy:ranked-result", { detail: { from: rating, to: next } }));
   void recordRanked(result, bot, { rating: next, peak: Math.max(local.peak, next), games: local.games + 1, wins: local.wins + (result === 1 ? 1 : 0), losses: local.losses + (result === 0 ? 1 : 0) });
 });
 window.addEventListener("iy:skins-changed", () => schedulePush());
