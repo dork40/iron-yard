@@ -32,6 +32,8 @@ const icons: Record<string, string> = {
   "showdown-series": `<path d="M32 6l6 14 15 1-11 10 4 15-14-8-14 8 4-15-11-10 15-1z"/>`,
   "arcade-stagecoach": `<path d="M10 22h34v18H10z"/><path d="M44 28h8l4 12h-12"/><circle cx="18" cy="46" r="6"/><circle cx="42" cy="46" r="6"/><path d="M14 22l4-8h20l4 8"/>`,
   "arcade-corral": `<ellipse cx="32" cy="22" rx="18" ry="9"/><path d="M46 28c4 8 2 18-6 26"/><path d="M8 48h48M8 56h48M14 44v16M50 44v16"/>`,
+  "arcade-brawl": `<path d="M27 10h10v8c0 3 6 6 6 12v22a4 4 0 0 1-4 4H25a4 4 0 0 1-4-4V30c0-6 6-9 6-12z"/><path d="M21 36h22"/><path d="M50 14l6-4M52 22l7 0M8 14l-6-4"/>`,
+  "arcade-derby": `<path d="M12 44c4-10 10-14 20-14h8l6-10 6 2-2 8 4 6-4 3-6-3c-2 6-6 8-10 8"/><path d="M18 40l-6 14M26 42l-2 12M38 42l4 12M44 38l8 12"/><path d="M14 36c-4-2-8 0-10 4"/>`,
   "arena-skirmish": `<circle cx="32" cy="32" r="18"/><path d="M32 6v14M32 44v14M6 32h14M44 32h14"/><circle cx="32" cy="32" r="3"/>`,
 };
 export const modeIcon = (id: string) => `<svg class="mode-icon" viewBox="0 0 64 64" aria-hidden="true">${icons[id] ?? icons["original-quick-draw"]}</svg>`;

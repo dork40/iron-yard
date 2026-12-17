@@ -40,9 +40,12 @@ if (existsSync("dist/arcade")) {
   const kv = v("arcade/kit.js"), cv = v("arcade/kit.css");
   for (const id of readdirSync("dist/arcade", { withFileTypes: true }).filter(d => d.isDirectory() && existsSync(`dist/arcade/${d.name}/game.js`)).map(d => d.name)) {
     const g = `dist/arcade/${id}/game.js`;
-    writeFileSync(g, readFileSync(g, "utf8").replace(`'../kit.js'`, `'../kit.js?v=${kv}'`));
+    // shared multiplayer modules (arcade/mp/) too; game.js is then hashed after rewriting so a change in any import busts it
+    const src = readFileSync(g, "utf8").replace(`'../kit.js'`, `'../kit.js?v=${kv}'`).replace(/'\.\.\/mp\/([\w-]+\.js)'/g, (_m, f) => `'../mp/${f}?v=${v(`arcade/mp/${f}`)}'`);
+    writeFileSync(g, src);
+    const gv = createHash("sha256").update(src).digest("hex").slice(0, 10);
     const h = `dist/arcade/${id}/index.html`;
-    writeFileSync(h, readFileSync(h, "utf8").replace(`"game.js"`, `"game.js?v=${v(`arcade/${id}/game.js`)}"`).replace(`"../kit.css"`, `"../kit.css?v=${cv}"`));
+    writeFileSync(h, readFileSync(h, "utf8").replace(`"game.js"`, `"game.js?v=${gv}"`).replace(`"../kit.css"`, `"../kit.css?v=${cv}"`).replace(`"../mp/mp.css"`, `"../mp/mp.css?v=${existsSync("dist/arcade/mp/mp.css") ? v("arcade/mp/mp.css") : ""}"`));
   }
 }
 console.log("site placed: / = project site, /games/ = High Noon");

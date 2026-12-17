@@ -99,6 +99,28 @@ const P = [
 <p>Mouse, touch or a controller stick.</p>`,
     links: [['Play', '/arcade/corral/']],
   },
+  {
+    id: 'brawl', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'Bottle Brawl', sub: 'online saloon brawl, 2–4 players',
+    line: 'Open a room, send your friends the code, and empty the bar at each other. Most knockouts in two minutes wins.',
+    tags: ['JavaScript', 'Canvas', 'WebSocket', 'LMMS'],
+    shots: ['brawl'],
+    play: '/arcade/brawl/',
+    body: `<p>Two to four players in the Copper Pot, online with a four-letter room code or a share link. Throw bottles, roll through the ones coming at you, shove with a roll, and grab the whiskey for a heart back. First to seven knockouts, or the most when the two minutes run out.</p>
+<p>The game server runs the whole fight; your own moves are predicted so it feels instant. Ragtime by LMMS. Keyboard and mouse, touch, or a controller.</p>`,
+    links: [['Play', '/arcade/brawl/']],
+  },
+  {
+    id: 'derby', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'Dust Devil Derby', sub: 'online horse race, 2–4 riders',
+    line: 'Three laps of Dry Wash against your friends. Spur for a burst, stay off the sand, don’t ride into the hay.',
+    tags: ['JavaScript', 'Canvas', 'WebSocket', 'LMMS'],
+    shots: ['derby'],
+    play: '/arcade/derby/',
+    body: `<p>Up to four riders on one desert track, joined by room code or link. Spurring costs stamina, the sand off the dirt slows you, mud sits on the bends and the hay bales stop you dead. The server counts laps and checkpoints, so there are no shortcuts.</p>
+<p>Gallop score by LMMS. Keyboard, mouse, touch or a controller.</p>`,
+    links: [['Play', '/arcade/derby/']],
+  },
 ];
 
 const CAT = { software: 'Software', website: 'Website', game: 'Game' };

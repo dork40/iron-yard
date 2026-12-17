@@ -7,6 +7,7 @@ import helmet from "helmet";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import { attachIronYard } from "./iy/rooms.js";
+import { attachArcade } from "./arcade/rooms.js";
 
 const boundedInteger = (raw: string | undefined, fallback: number, min: number, max: number) => {
   const value = Number(raw);
@@ -178,6 +179,7 @@ function rewindTarget(room: ArenaRoom, seat: ArenaSeat, requestedTick: number) {
 
 const arenaWss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
 const ironYard = attachIronYard(origins);
+const arcade = attachArcade(origins);
 arenaWss.on("connection", (socket, request) => {
   const origin = request.headers.origin;
   if (origins.length && (!origin || !origins.includes(origin))) return socket.close(1008, "Untrusted browser origin.");
@@ -257,7 +259,7 @@ function arenaStep() {
   lastTickDurationMs = Date.now() - startedAt;
 }
 setInterval(arenaStep, 1_000 / tickRate).unref();
-app.get("/health", (_request, response) => response.json({ status: "ok", build: "sec-2026-12-11", runTickets: Boolean(runTicketSecret && runTicketSecret.length >= 32), region, tickRate, snapshotRate, tick: arenaTick, tickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0), ...ironYard.stats() }));
+app.get("/health", (_request, response) => response.json({ status: "ok", build: "sec-2026-12-11", runTickets: Boolean(runTicketSecret && runTicketSecret.length >= 32), region, tickRate, snapshotRate, tick: arenaTick, tickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0), ...ironYard.stats(), ...arcade.stats() }));
 app.get("/v1/status", (_request, response) => response.set("Cache-Control", "no-store").json({ status: "ok", region, tickRate, snapshotRate, maxRewindMs, pingWarnMs, tick: arenaTick, tickLagMs, maxTickLagMs, lastTickDurationMs, rooms: arenaRooms.size, players: [...arenaRooms.values()].reduce((count, room) => count + Number(Boolean(room.clients.host)) + Number(Boolean(room.clients.guest)), 0) }));
 // Per-IP WebSocket caps (Render puts the client address first in X-Forwarded-For) and a heartbeat for the
 // /v1/rounds and /v1/arena sockets (/v1/iy has its own in rooms.ts).
@@ -268,7 +270,7 @@ for (const target of [wss, arenaWss]) target.on("connection", (socket: WebSocket
 setInterval(() => { for (const target of [wss, arenaWss]) target.clients.forEach(socket => { if (!alive.get(socket)) return socket.terminate(); alive.set(socket, false); socket.ping(); }); }, 20_000).unref();
 server.on("upgrade", (request, socket, head) => {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-  const target = pathname === "/v1/rounds" ? wss : pathname === "/v1/arena" ? arenaWss : pathname === "/v1/iy" ? ironYard.wss : undefined;
+  const target = pathname === "/v1/rounds" ? wss : pathname === "/v1/arena" ? arenaWss : pathname === "/v1/iy" ? ironYard.wss : pathname === "/v1/arcade" ? arcade.wss : undefined;
   if (!target) return socket.destroy();
   const ip = clientIp(request), open = connectionsPerIp.get(ip) ?? 0;
   if (open >= maxConnectionsPerIp) { socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n"); return socket.destroy(); }
