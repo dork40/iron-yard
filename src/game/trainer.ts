@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { aimDir, eyeOf, type ShotResult } from "./combat";
 import type { ModeCtx } from "./modes";
 import * as sfx from "./sfx";
-import type { WeaponId } from "./weapons";
+import { sprayOffset, weapons, type WeaponId } from "./weapons";
 
 export type Drill = "flick" | "reaction" | "tracking" | "spray";
 export const DRILLS: { id: Drill; name: string; desc: string }[] = [
@@ -90,6 +90,12 @@ export class Trainer {
     g.fillStyle = "#e9e4d8"; g.fillRect(0, 0, S, S); g.strokeStyle = "#333"; g.lineWidth = 2;
     for (const r of [.15, .35, .6]) { g.beginPath(); g.arc(S / 2, S / 2, r / BOARD.w * S, 0, 7); g.stroke(); }
     g.beginPath(); g.moveTo(S / 2, 0); g.lineTo(S / 2, S); g.moveTo(0, S / 2); g.lineTo(S, S / 2); g.globalAlpha = .25; g.stroke(); g.globalAlpha = 1;
+    // the gun's fixed pattern, faint: where 30 bullets land if you don't pull down (pull the mirror image of it)
+    const spec = weapons[GUN.spray], dist = 10, px = (m: number) => S / 2 + m / BOARD.w * S;
+    g.fillStyle = "#8b8274"; g.font = "bold 9px ui-monospace, monospace"; g.textAlign = "center";
+    for (let i = 0; i < spec.magazine; i++) { const [u, r] = sprayOffset(spec, i), x = px(Math.tan(r) * dist), y = S / 2 - Math.tan(u) * dist / BOARD.h * S;
+      g.globalAlpha = .45; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); if (i % 5 === 4) { g.globalAlpha = .7; g.fillText(String(i + 1), x + 11, y + 3); } }
+    g.globalAlpha = .75; g.textAlign = "left"; g.fillText("GREY = RAW PATTERN · PULL THE OPPOSITE WAY", 8, S - 10); g.globalAlpha = 1;
     g.fillStyle = "#333"; g.font = "bold 22px sans-serif"; g.fillText("SPRAY HERE · 10 m", 14, 30); b.tex.needsUpdate = true;
   }
   private nextReaction(now: number) {

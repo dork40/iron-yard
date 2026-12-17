@@ -20,7 +20,7 @@ export type NetCtx = {
   actors(): Actor[]; me(): Actor | undefined; match(): Match | undefined; player(): FpsPlayer | undefined;
   equip(a: Actor, slot: Actor["slot"], fresh?: boolean): void;
   onKill(killer: Actor, victim: Actor, weapon: WeaponId, head: boolean): void;
-  onHurt(from: Actor, amount: number): void; hitMarker(head: boolean, kill: boolean): void;
+  onHurt(from: Actor, amount: number): void; hitMarker(head: boolean, kill: boolean, dmg?: number, victim?: Actor): void;
   onMatchEvent(e: MatchEvent): void; center(text: string, ms?: number): void; flash(secs: number): void;
   throwNade(a: Actor, kind: "he" | "flash" | "smoke"): void; remoteShot(a: Actor, ends: THREE.Vector3[], weapon: WeaponId): void;
   setDroppedBomb(p?: THREE.Vector3): void; using(): boolean;
@@ -377,7 +377,7 @@ export class NetIy {
       case "match-over": this.ctx.onMatchEvent({ type: "match-over", winner: e.winner }); break;
       case "kill": { const k = byId(e.k), v = byId(e.v); if (k && v) { const w = (weapons[e.w as WeaponId] ? e.w : "knife") as WeaponId; this.ctx.onKill(k, v, w, e.h); this.stats.kills.push(`${k.name}>${v.name}`); } break; }
       case "shot": { const a = byId(e.id); if (a && a !== me) this.ctx.remoteShot(a, e.ends.map(p => new THREE.Vector3(...p)), (weapons[e.w as WeaponId] ? e.w : "k12") as WeaponId); break; }
-      case "hit": { const by = byId(e.by); if (e.v === me.id && by && by !== me) this.ctx.onHurt(by, e.dmg); if (e.by === me.id && e.v !== me.id) { this.stats.hits++; this.ctx.hitMarker(e.head, e.kill); } break; }
+      case "hit": { const by = byId(e.by); if (e.v === me.id && by && by !== me) this.ctx.onHurt(by, e.dmg); if (e.by === me.id && e.v !== me.id) { this.stats.hits++; this.ctx.hitMarker(e.head, e.kill, e.dmg, byId(e.v)); } break; }
       case "throw": { const a = byId(e.id); if (a && a !== me) { a.yaw = e.yaw; a.pitch = e.pitch; a.nades[e.k] = (a.nades[e.k] ?? 0) + 1; this.ctx.throwNade(a, e.k); } break; }
       case "spawn": {
         const a = byId(e.id); if (!a) break;

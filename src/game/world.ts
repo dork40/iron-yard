@@ -34,6 +34,7 @@ function wallTexture(kind: Block["m"] | "sandfloor") {
   const pal: Record<string, [string, string, string]> = {
     sand: ["#d8c39a", "#c8b086", "#9c8460"], plaster: ["#d9b679", "#c9a266", "#94733f"], stone: ["#cdbb96", "#bba783", "#8f7d5e"],
     brick: ["#b86a45", "#a35a39", "#6e3a24"], wood: ["#3f74a8", "#356392", "#203e5c"], sandfloor: ["#d3bd94", "#c4ab80", "#9e8760"],
+    metal: ["#6d7378", "#5b6166", "#34393d"],
   };
   const [base, mid, dark] = pal[kind];
   g.fillStyle = base; g.fillRect(0, 0, S, S);
@@ -82,6 +83,13 @@ function wallTexture(kind: Block["m"] | "sandfloor") {
     for (let x = 0; x < S; x += 64) { g.fillStyle = dark; g.fillRect(x, 0, 4, S); g.fillStyle = "#6f9cc8"; g.globalAlpha = .25; g.fillRect(x + 4, 0, 3, S); g.globalAlpha = 1; }
     for (let i = 0; i < 26; i++) { g.fillStyle = "#8a6440"; g.globalAlpha = .55; g.fillRect(r() * S, r() * S, 6 + r() * 40, 2 + r() * 5); }
     g.globalAlpha = 1; g.fillStyle = "#2b2622"; for (const y of [S * .18, S * .78]) g.fillRect(0, y, S, 14); // iron straps
+  }
+  if (kind === "metal") { // corrugated steel sheet: ribs, rivet lines, rust bloom and streaks
+    for (let x = 0; x < S; x += 32) { const gr = g.createLinearGradient(x, 0, x + 32, 0); gr.addColorStop(0, "rgba(255,255,255,.10)"); gr.addColorStop(.45, "rgba(0,0,0,0)"); gr.addColorStop(.55, "rgba(0,0,0,.22)"); gr.addColorStop(1, "rgba(255,255,255,.06)"); g.fillStyle = gr; g.fillRect(x, 0, 32, S); }
+    g.fillStyle = dark; for (const y of [10, S / 2, S - 12]) { g.globalAlpha = .6; g.fillRect(0, y, S, 2); for (let x = 8; x < S; x += 32) { g.globalAlpha = .8; g.beginPath(); g.arc(x, y + 6, 2.2, 0, 7); g.fill(); } }
+    for (let i = 0; i < 14; i++) { const x = r() * S, y = r() * S, rad = 10 + r() * 40, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, "rgba(130,70,30,.55)"); gr.addColorStop(1, "rgba(130,70,30,0)"); g.globalAlpha = 1; g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+    for (let i = 0; i < 20; i++) { g.fillStyle = "#7a4a26"; g.globalAlpha = .18 + r() * .2; g.fillRect(r() * S, r() * S * .7, 2 + r() * 3, 30 + r() * 120); }
+    g.globalAlpha = 1;
   }
   // grime toward the bottom (texture v = 0 is the wall base) — skip on floors
   if (kind !== "sandfloor") { const grad = g.createLinearGradient(0, S, 0, S * .6); grad.addColorStop(0, "rgba(90,60,30,.35)"); grad.addColorStop(1, "rgba(90,60,30,0)");
@@ -173,7 +181,7 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
     const byMat = new Map<Block["m"], THREE.BufferGeometry[]>();
     const caps: THREE.BufferGeometry[] = [];
     for (const b of data.blocks) {
-      const key = (b.walk ? "floor" : b.m) as Block["m"];
+      const key = (b.walk && b.m !== "metal" && b.m !== "wood" ? "floor" : b.m) as Block["m"];
       byMat.set(key, [...(byMat.get(key) ?? []), blockGeometry(b)]);
       if (b.walk) continue; // no cap ledge on floors/stairs (it would z-fight with the next tread)
       caps.push(blockGeometry({ ...b, x0: b.x0 - .12, x1: b.x1 + .12, z0: b.z0 - .12, z1: b.z1 + .12, y: (b.y ?? 0) + b.h - .3, h: .3, m: "stone" }));
