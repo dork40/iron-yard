@@ -24,6 +24,8 @@ export type NetCtx = {
   onMatchEvent(e: MatchEvent): void; center(text: string, ms?: number): void; flash(secs: number): void;
   throwNade(a: Actor, kind: "he" | "flash" | "smoke"): void; remoteShot(a: Actor, ends: THREE.Vector3[], weapon: WeaponId): void;
   setDroppedBomb(p?: THREE.Vector3): void; using(): boolean;
+  /** a dead human took over a bot teammate (server-confirmed) */
+  takeover(human: Actor, bot: Actor): void;
   startOnline(s: OnlineStart): void; quit(): void;
 };
 type Sample = { t: number; x: number; y: number; z: number; yaw: number; pitch: number; cr: number };
@@ -320,6 +322,7 @@ export class NetIy {
   shot(yaw: number, pitch: number) { this.send({ t: "shot", yaw, pitch, vt: Math.round((this.drawnVt || this.viewTime()) * 10) / 10 }); }
   buy(item: string) { this.send({ t: "buy", item }); }
   reload() { this.send({ t: "reload" }); }
+  takeover(bot: number) { this.send({ t: "takeover", id: bot }); }
   nade(k: "he" | "flash" | "smoke", yaw: number, pitch: number) { this.send({ t: "nade", k, yaw, pitch }); }
 
   private apply(s: Snapshot, at: number) {
@@ -386,6 +389,7 @@ export class NetIy {
         break;
       }
       case "msg": this.ctx.center(e.text, 2500); break;
+      case "takeover": { const h = byId(e.id), b = byId(e.bot); if (h && b) this.ctx.takeover(h, b); break; }
     }
   }
 

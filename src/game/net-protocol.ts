@@ -26,6 +26,8 @@ export type ClientMsg =
   | { t: "shot"; yaw: number; pitch: number; vt?: number }
   | { t: "buy"; item: string }
   | { t: "reload" }
+  // dead player takes over the bot teammate they're spectating (CS2 bot takeover; once per round)
+  | { t: "takeover"; id: number }
   | { t: "nade"; k: "he" | "flash" | "smoke"; yaw: number; pitch: number }
   // c = client clock at send; r = the client's current smoothed RTT (shown on the scoreboard)
   | { t: "ping"; c: number; r?: number };
@@ -46,7 +48,8 @@ export type NetEvent =
   | { e: "hit"; by: number; v: number; dmg: number; head: boolean; kill: boolean }
   | { e: "throw"; id: number; k: "he" | "flash" | "smoke"; yaw: number; pitch: number; p: [number, number, number] }
   | { e: "spawn"; id: number; p: [number, number, number]; yaw: number }
-  | { e: "msg"; text: string };
+  | { e: "msg"; text: string }
+  | { e: "takeover"; id: number; bot: number };
 
 export type Snapshot = {
   /** st = server clock (ms) when the snapshot was taken; ack = last input seq applied for the recipient; pg = [id, ping ms] */

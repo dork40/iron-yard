@@ -21,12 +21,31 @@ export type WeaponSpec = {
   pattern: [number, number][];                                             // per-shot [up, right] view kick
 };
 
-const spray = (n: number, up: number, side: number, settle = 9): [number, number][] =>
-  Array.from({ length: n }, (_, i) => {
-    const u = i < settle ? up * (1 - i / (settle * 2.2)) : up * .35;
-    const s = i < 4 ? 0 : side * Math.sin((i - 4) * .55) * (i < settle ? .6 : 1.3);
-    return [u, s] as [number, number];
-  });
+// Fixed, learnable spray patterns. Each gun has a hand-authored path: the cumulative [up, right] offset in degrees of
+// bullet N from where you aim (bullet 1 always goes dead centre). Same pattern every spray, so it can be learned and
+// pulled down against, like CS. The spray drill in the Aim Trainer paints it on a wall.
+const D2R = Math.PI / 180;
+const PATTERN_SCALE = .72; // the authored paths are in "felt" degrees; this sets the real angular size
+const path = (up: number[], right: number[]): [number, number][] =>
+  up.map((u, i) => [(up[i + 1] ?? u) - u, (right[i + 1] ?? right[i]) - right[i]].map(v => +(v * D2R * PATTERN_SCALE).toFixed(5)) as [number, number]);
+// Bramble-47: climbs hard for 9 shots, then hooks left, swings right across the top, and snakes back left.
+const AK_UP = [0, .35, .95, 1.75, 2.75, 3.85, 4.95, 5.95, 6.8, 7.45, 7.9, 8.2, 8.4, 8.55, 8.65, 8.75, 8.8, 8.9, 8.95, 9.0, 9.05, 9.1, 9.15, 9.2, 9.25, 9.3, 9.3, 9.35, 9.35, 9.4];
+const AK_RT = [0, 0, -.05, .1, .2, .1, -.1, .2, .4, .6, .3, -.5, -1.4, -2.2, -2.8, -3.0, -2.6, -1.8, -.8, .3, 1.4, 2.3, 2.9, 3.1, 2.8, 2.0, 1.0, .1, -.6, -1.0];
+// Yardline-4: a softer climb, drifts right at the top, then a long lazy pull left.
+const M4_UP = [0, .3, .8, 1.45, 2.2, 3.0, 3.8, 4.5, 5.1, 5.55, 5.85, 6.05, 6.2, 6.3, 6.4, 6.45, 6.5, 6.55, 6.6, 6.65, 6.7, 6.7, 6.75, 6.75, 6.8, 6.8, 6.85, 6.85, 6.9, 6.9];
+const M4_RT = [0, 0, .05, -.05, -.15, -.05, .15, .4, .7, 1.0, 1.3, 1.45, 1.4, 1.1, .6, 0, -.6, -1.2, -1.7, -2.0, -2.1, -1.9, -1.4, -.8, -.2, .3, .6, .7, .5, .2];
+// SMGs: lower climb, quick zig-zag once it tops out.
+const MX_UP = [0, .25, .6, 1.05, 1.55, 2.05, 2.5, 2.9, 3.2, 3.45, 3.6, 3.7, 3.8, 3.85, 3.9, 3.95, 4.0, 4.0, 4.05, 4.05, 4.1, 4.1, 4.1, 4.15, 4.15, 4.15, 4.2, 4.2, 4.2, 4.2];
+const MX_RT = [0, .05, .1, .05, -.1, -.3, -.2, .1, .5, .9, 1.0, .7, .1, -.6, -1.1, -1.2, -.8, -.1, .6, 1.1, 1.2, .8, .1, -.6, -1.0, -1.0, -.6, 0, .5, .7];
+const MP_UP = MX_UP.map(v => v * .9);
+const MP_RT = MX_RT.map(v => -v * .85); // mirror image: the MP-9 kicks right first
+const pistol = (n: number, up: number, side: number[]): [number, number][] => path(Array.from({ length: n }, (_, i) => up * i * (1 - i / (n * 2.4))), Array.from({ length: n }, (_, i) => side[i % side.length] * Math.min(1, i / 3)));
+/** Cumulative [up, right] offset (radians) for a fractional shot index: where the next bullet goes. */
+export function sprayOffset(spec: WeaponSpec, index: number): [number, number] {
+  let up = 0, right = 0; const p = spec.pattern, whole = Math.floor(index), frac = index - whole;
+  for (let i = 0; i < whole; i++) { const k = p[Math.min(i, p.length - 1)]; up += k[0]; right += k[1]; }
+  const k = p[Math.min(whole, p.length - 1)]; return [up + k[0] * frac, right + k[1] * frac];
+}
 const U = .0254; // one CS unit in meters (speeds below are units/s * U)
 
 export const weapons: Record<WeaponId, WeaponSpec> = {
@@ -36,28 +55,28 @@ export const weapons: Record<WeaponId, WeaponSpec> = {
               maxSpeed: 260 * U, adsZoom: 1, killReward: 1500, sound: "pistol", pattern: [[0, 0]] },
   p18:      { id: "p18", name: "P-18 Viper", model: "pistol", slot: "secondary", category: "pistol", team: "attack", price: 200, automatic: false, magazine: 20, reserve: 120,
               damage: 30, armorPen: .47, range: 40, rangeMod: .85, fireMs: 150, reloadMs: 2200, drawMs: 600, spreadStand: .006, spreadCrouch: .004, spreadMove: .03, spreadAir: .1,
-              maxSpeed: 240 * U, adsZoom: 1.1, killReward: 300, sound: "pistol", pattern: [[.018, 0], [.02, .003], [.02, -.004]] },
+              maxSpeed: 240 * U, adsZoom: 1.1, killReward: 300, sound: "pistol", pattern: pistol(20, .55, [.15, -.2, .25, -.1]) },
   k12:      { id: "k12", name: "K-12 Warden", model: "pistol", slot: "secondary", category: "pistol", team: "defend", price: 200, automatic: false, magazine: 12, reserve: 24,
               damage: 35, armorPen: .505, range: 45, rangeMod: .91, fireMs: 170, reloadMs: 2200, drawMs: 600, spreadStand: .004, spreadCrouch: .003, spreadMove: .028, spreadAir: .1,
-              maxSpeed: 240 * U, adsZoom: 1.1, killReward: 300, sound: "pistol", pattern: [[.022, 0], [.024, .004]] },
+              maxSpeed: 240 * U, adsZoom: 1.1, killReward: 300, sound: "pistol", pattern: pistol(12, .7, [-.2, .2, -.1]) },
   ranger50: { id: "ranger50", name: "Ranger .50", model: "deagle", slot: "secondary", category: "pistol", price: 700, automatic: false, magazine: 7, reserve: 35,
               damage: 53, armorPen: .93, range: 60, rangeMod: .81, fireMs: 267, reloadMs: 2200, drawMs: 700, spreadStand: .005, spreadCrouch: .004, spreadMove: .07, spreadAir: .2,
               maxSpeed: 230 * U, adsZoom: 1.15, killReward: 300, sound: "frontier", pattern: [[.07, .01], [.07, -.012]] },
   mx10:     { id: "mx10", name: "MX-10 Hornet", model: "smg", slot: "primary", category: "smg", team: "attack", price: 1050, automatic: true, magazine: 30, reserve: 100,
               damage: 29, armorPen: .575, range: 25, rangeMod: .8, fireMs: 75, reloadMs: 2600, drawMs: 600, spreadStand: .012, spreadCrouch: .009, spreadMove: .02, spreadAir: .08,
-              maxSpeed: 240 * U, adsZoom: 1.15, killReward: 600, sound: "modern", pattern: spray(30, .011, .012) },
+              maxSpeed: 240 * U, adsZoom: 1.15, killReward: 600, sound: "modern", pattern: path(MX_UP, MX_RT) },
   mp9:      { id: "mp9", name: "MP-9 Sting", model: "smg", slot: "primary", category: "smg", team: "defend", price: 1250, automatic: true, magazine: 30, reserve: 120,
               damage: 26, armorPen: .6, range: 25, rangeMod: .87, fireMs: 70, reloadMs: 2100, drawMs: 600, spreadStand: .01, spreadCrouch: .008, spreadMove: .018, spreadAir: .08,
-              maxSpeed: 240 * U, adsZoom: 1.15, killReward: 600, sound: "modern", pattern: spray(30, .01, .01) },
+              maxSpeed: 240 * U, adsZoom: 1.15, killReward: 600, sound: "modern", pattern: path(MP_UP, MP_RT) },
   nova:     { id: "nova", name: "Nova Mule", model: "shotgun", slot: "primary", category: "heavy", price: 1050, automatic: false, magazine: 8, reserve: 32, pellets: 9,
               damage: 26, armorPen: .5, range: 18, rangeMod: .7, fireMs: 880, reloadMs: 3200, drawMs: 800, spreadStand: .05, spreadCrouch: .045, spreadMove: .06, spreadAir: .1,
               maxSpeed: 220 * U, adsZoom: 1.1, killReward: 900, sound: "frontier", pattern: [[.08, 0]] },
   ak:       { id: "ak", name: "Bramble-47", model: "rifle_ak", slot: "primary", category: "rifle", team: "attack", price: 2700, automatic: true, magazine: 30, reserve: 90,
               damage: 36, armorPen: .775, range: 80, rangeMod: .98, fireMs: 100, reloadMs: 2450, drawMs: 1000, spreadStand: .0025, spreadCrouch: .0018, spreadMove: .085, spreadAir: .25,
-              maxSpeed: 215 * U, adsZoom: 1.2, killReward: 300, sound: "frontier", pattern: spray(30, .024, .016) },
+              maxSpeed: 215 * U, adsZoom: 1.2, killReward: 300, sound: "frontier", pattern: path(AK_UP, AK_RT) },
   m4:       { id: "m4", name: "Yardline-4", model: "rifle_m4", slot: "primary", category: "rifle", team: "defend", price: 3100, automatic: true, magazine: 30, reserve: 90,
               damage: 33, armorPen: .7, range: 80, rangeMod: .97, fireMs: 90, reloadMs: 3100, drawMs: 1000, spreadStand: .0022, spreadCrouch: .0016, spreadMove: .07, spreadAir: .22,
-              maxSpeed: 225 * U, adsZoom: 1.2, killReward: 300, sound: "modern", pattern: spray(30, .019, .013) },
+              maxSpeed: 225 * U, adsZoom: 1.2, killReward: 300, sound: "modern", pattern: path(M4_UP, M4_RT) },
   ssg:      { id: "ssg", name: "SSG Kestrel", model: "scout", slot: "primary", category: "rifle", price: 1700, automatic: false, magazine: 10, reserve: 90,
               damage: 88, armorPen: .85, range: 120, rangeMod: .98, fireMs: 1250, reloadMs: 3700, drawMs: 1250, spreadStand: .02, spreadCrouch: .018, spreadMove: .04, spreadAir: .01,
               maxSpeed: 230 * U, scope: { zoom: [2.5, 6], spreadScoped: .0006 }, adsZoom: 1, killReward: 300, sound: "frontier", pattern: [[.04, 0]] },
@@ -113,14 +132,18 @@ export class WeaponState {
     this.shotIndex = 0; this.lastShot = -1e9; this.drawnAt = now;
   }
   canFire(now: number) { return !this.reloading && now - this.drawnAt >= this.spec.drawMs && (this.spec.slot === "melee" || this.ammo > 0) && now - this.lastShot >= this.spec.fireMs; }
+  /** Fire a round. Returns the fixed spray offset [up, right] (radians) for THIS bullet: the pattern position after
+   *  recovery since the last shot, so a held spray always traces the same path and tapping stays accurate. */
   fired(now: number): [number, number] {
-    if (now - this.lastShot > Math.max(400, this.spec.fireMs * 3.5)) this.shotIndex = 0;
+    const heat = this.sprayHeat(now); this.shotIndex = heat;
     this.lastShot = now; if (this.spec.slot !== "melee") this.ammo--;
-    const p = this.spec.pattern, kick = p[Math.min(this.shotIndex, p.length - 1)]; this.shotIndex++;
-    return kick;
+    const off = sprayOffset(this.spec, heat); this.shotIndex = Math.floor(heat) + 1;
+    return off;
   }
-  /** Spray recovers: how many shots of recoil are still "in" the pattern. */
-  sprayHeat(now: number) { return Math.max(0, this.shotIndex - (now - this.lastShot) / Math.max(60, this.spec.fireMs)); }
+  /** Spray recovers: how many shots of the pattern are still "in" (decays ~1 shot per 0.6 x fire interval once you stop). */
+  sprayHeat(now: number) { const idle = now - this.lastShot - this.spec.fireMs * 1.15; return idle <= 0 ? this.shotIndex : Math.max(0, this.shotIndex - idle / Math.max(45, this.spec.fireMs * .6)); }
+  /** Current spray offset if you fired right now (for the view punch). */
+  sprayNow(now: number) { return sprayOffset(this.spec, this.sprayHeat(now)); }
   sinceShot(now: number) { return now - this.lastShot; }
   reloadProgress(now: number) { return this.reloading ? Math.min(1, (now - this.reloadStartedAt) / this.spec.reloadMs) : 0; }
   cancelReload() { this.reloadGeneration++; if (this.reloadTimer !== undefined) globalThis.clearTimeout(this.reloadTimer); this.reloadTimer = undefined; this.reloading = false; this.reloadStartedAt = 0; }
