@@ -154,7 +154,7 @@ export class NetIy {
         ${regionRow}
         <div class="iy-net-cols"><section><label class="iy-label">CREATE A ROOM</label>
           <div class="iy-opt">${chip("bomb", 2, "Bomb 2v2")}${chip("bomb", 5, "Bomb 5v5")}${chip("dm", 5, "Team Deathmatch")}</div>
-          <select class="iy-net-input" id="iy-net-map">${arenaMapIds.filter(id => id !== "aim-range" && id !== "aim-yard").map(id => `<option value="${id}"${id === this.map ? " selected" : ""}>${esc(maps[id].name)}</option>`).join("")}</select>
+          <select class="iy-net-input" id="iy-net-map">${arenaMapIds.filter(id => id !== "aim-range" && id !== "aim-yard" && id !== "hop-yard").map(id => `<option value="${id}"${id === this.map ? " selected" : ""}>${esc(maps[id].name)}</option>`).join("")}</select>
           <button class="iy-btn primary" data-net="create"${this.status !== "online" ? " disabled" : ""}>CREATE ROOM</button></section>
         <section><label class="iy-label">JOIN WITH CODE</label><input class="iy-net-input code" id="iy-net-code" maxlength="4" placeholder="ABCD" value="${esc(this.wantJoin ?? "")}">
           <button class="iy-btn" data-net="join"${this.status !== "online" ? " disabled" : ""}>JOIN</button></section></div>
