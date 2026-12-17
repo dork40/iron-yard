@@ -22,3 +22,8 @@ Poly Haven publishes its assets under CC0: https://polyhaven.com/license
 | `public/characters/Models/GLB format/character-*.glb`, supplied textures | Blocky Characters (2.0) | Kenney | https://kenney.nl/assets/blocky-characters | CC0 1.0 |
 
 The included `public/characters/License.txt` identifies the asset as CC0: https://creativecommons.org/publicdomain/zero/1.0/
+
+## Arcade games (site/arcade/)
+- Hell for Leather, Bones and Rope 'Em: all art is drawn in code on a 2D canvas (no images, no stock assets).
+- Music: original scores in assets/music/arcade.py -> stage/saloon/corral .mmp, LMMS built-in samples only, rendered by
+  assets/music/arcade-render.sh to site/arcade/audio/*.ogg (-19 LUFS, seamless loops). Effects are synthesized WebAudio.

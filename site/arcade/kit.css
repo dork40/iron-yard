@@ -1,0 +1,26 @@
+@font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap; src: url(/fonts/instrument-serif-italic-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/instrument-serif-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 400 500; font-display: swap; src: url(/fonts/geist-mono-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(/fonts/geist-latin.woff2) format('woff2'); }
+
+html, body { margin: 0; height: 100%; background: #0c0b0a; color: #ece8df; overflow: hidden; overscroll-behavior: none; }
+body { font: 15px/1.4 Geist, system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+canvas { display: block; touch-action: none; }
+[hidden] { display: none !important; }
+
+.gg-bar { position: fixed; inset: 0 0 auto 0; display: flex; justify-content: space-between; align-items: center;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  pointer-events: none; z-index: 10; }
+.gg-bar > * { pointer-events: auto; }
+.gg-back { color: #e9dcc4; text-decoration: none; font: 500 13px 'Geist Mono', monospace; letter-spacing: .02em; padding: 8px 10px;
+  background: rgba(20, 14, 10, .55); border: 1px solid rgba(233, 196, 140, .18); border-radius: 3px; }
+.gg-back:hover { color: #ffb27a; }
+.gg-tog { display: flex; gap: 6px; }
+.gg-tog button { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; cursor: pointer; color: #f1d8ac;
+  background: rgba(20, 14, 10, .55); border: 1px solid rgba(233, 196, 140, .22); border-radius: 3px; }
+.gg-tog svg { width: 20px; height: 20px; }
+.gg-tog button.off { color: #7d6a55; }
+.gg-tog button.off::after { content: ''; position: absolute; width: 24px; height: 2px; background: #c4533a; transform: rotate(-45deg); }
+.gg-tog button { position: relative; }
+.gg-tog button:focus-visible, .gg-back:focus-visible { outline: 2px solid #ffb27a; outline-offset: 2px; }
+@media (max-width: 480px) { .gg-back span { display: none; } }

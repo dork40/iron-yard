@@ -77,6 +77,39 @@ const P = [
     body: `<p>Deathmatch, Arms Race and an aim trainer too. Online rooms run on the server with client prediction and lag-compensated hits, so it plays the same from either side of the ocean.</p>`,
     links: [['Play', '/games/']],
   },
+  {
+    id: 'stagecoach', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'Hell for Leather', sub: 'stagecoach run',
+    line: 'Drive the night coach to Silver Fork. Tap to hop the rocks, hold to clear the cactus, mind the rope bridges.',
+    tags: ['JavaScript', 'Canvas', 'LMMS'],
+    shots: ['stagecoach'],
+    play: '/arcade/stagecoach/',
+    body: `<p>A one-button runner where how long you hold matters: a tap hops a rock, a full hold clears a cactus and smacks you into the next rope bridge. Three horseshoes per run, and the sky turns from dusk to night the farther you get.</p>
+<p>Hand-drawn in code, with a gallop tune written in LMMS. Keyboard, touch or controller.</p>`,
+    links: [['Play', '/arcade/stagecoach/']],
+  },
+  {
+    id: 'bones', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'Bones', sub: 'saloon poker dice',
+    line: 'Poker dice against Ma Calloway at the Copper Pot. The house throws first; you get three throws to beat her.',
+    tags: ['JavaScript', 'Canvas', 'LMMS'],
+    shots: ['bones'],
+    play: '/arcade/bones/',
+    body: `<p>Stake, watch the house throw, then hold and rethrow up to twice to beat her hand. Double once when you like your odds; four and five of a kind pay extra. Your bankroll carries over between visits.</p>
+<p>Stride piano by LMMS. Keyboard, touch or controller.</p>`,
+    links: [['Play', '/arcade/bones/']],
+  },
+  {
+    id: 'corral', cat: 'game', repo: 'dork40/iron-yard', year: 2026,
+    name: 'Rope ’Em', sub: 'corral roping',
+    line: 'Sixty seconds in the corral. Throw the loop where the steer is going, chain catches, leave the bull alone.',
+    tags: ['JavaScript', 'Canvas', 'LMMS'],
+    shots: ['corral'],
+    play: '/arcade/corral/',
+    body: `<p>The loop takes a moment to land, so you have to lead them. Calves are quick, the gold longhorn is worth five, and the black bull wanders into your throws on purpose. Catch in a row to build up to ×4.</p>
+<p>Mouse, touch or a controller stick.</p>`,
+    links: [['Play', '/arcade/corral/']],
+  },
 ];
 
 const CAT = { software: 'Software', website: 'Website', game: 'Game' };
