@@ -1,13 +1,13 @@
 {
   "name": "high-noon-showdown",
   "private": true,
-  "version": "6.1.1",
+  "version": "6.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node tools/place-site.mjs",
     "preview": "vite preview",
-    "test": "node tests/site.test.mjs && node tests/bottle-shot.test.mjs && node tests/gamepad.test.mjs"
+    "test": "node tests/site.test.mjs && node tests/bottle-shot.test.mjs && node tests/gamepad.test.mjs && node tests/iy-pad.test.mjs && node tests/knife-speed.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

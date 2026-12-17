@@ -33,7 +33,7 @@ import { mountSiteExtras } from "./ui/whatsnew";
 import type { AiDifficulty, DuelResult, DirectGameMode, GameMode, LocalModeStats, MultiplayerGameMode, MultiplayerRound, PlayerProfile, Room, Round, RpsChoice } from "./types";
 
 type Page = "home" | "mode-select" | "game" | "multiplayer" | "how-to" | "profile" | "leaderboard" | "daily" | "stats";
-const appVersion = "6.1.1";
+const appVersion = "6.2.0";
 initErrorReporting(appVersion);
 registerServiceWorker();
 const root = document.querySelector<HTMLDivElement>("#app")!;

@@ -4,6 +4,22 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.2.0",
+    date: "2026-12-16",
+    title: "Iron Yard: Steam Deck controls, knife run, team orders",
+    sections: [
+      { heading: "Controllers", items: [
+        "Controllers now work on Steam Deck and other setups that show the browser more than one pad: the game follows the pad you're actually pressing.",
+        "Pads that report a raw Linux layout (common in Firefox) are remapped, so triggers, the right stick and the d-pad work.",
+        "Touchscreen laptops and the Deck no longer get the phone thumbsticks over the HUD.",
+      ] },
+      { heading: "Iron Yard", items: [
+        "Knife out is now clearly the fastest way to run (260 u/s): about 8% quicker than a pistol, 21% quicker than the Bramble-47.",
+        "Team orders for your bot teammates: Follow me, Hold this position, Take A, Take B, Push them, or Play your own game. Z then 1-6 on keyboard, d-pad up on a controller, ORDERS on phones. Orders last until the round ends.",
+      ] },
+    ],
+  },
+  {
     version: "6.1.1",
     date: "2026-12-15",
     title: "Bottle Shot, fixed and rebuilt",

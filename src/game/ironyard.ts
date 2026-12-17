@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import "./arena.css";
 import { aimDir, applyDamage, canSee, eyeOf, makeActor, traceShot, type Actor } from "./combat";
-import { botBuy, makeBrain, planRound, think, type BotSkill, type Brain, type BotWorld } from "./bots";
+import { botBuy, makeBrain, orderBot, planRound, think, type BotOrder, type BotSkill, type Brain, type BotWorld } from "./bots";
 import { arenaMapIds, maps, type ArenaMapId, type Box, type Rect } from "./map-data";
 import { Match, RULES, type MatchEvent, type MatchLength } from "./match";
 import { NavGrid, rayBoxes } from "./nav";
@@ -58,6 +58,8 @@ export function arenaView() {
     <div class="iy-hit" id="iy-hit"><i></i><i></i><i></i><i></i></div>
     <div class="iy-dmg" id="iy-dmg"></div>
     <div class="iy-center" id="iy-center"></div>
+    <div class="iy-radio" id="iy-radio" hidden><b>TEAM ORDERS</b><ol id="iy-radio-list"></ol><small id="iy-radio-hint"></small></div>
+    <div class="iy-order" id="iy-order" hidden></div>
     <div class="iy-progress" id="iy-progress" hidden><span id="iy-progress-label">PLANTING</span><div><i id="iy-progress-bar"></i></div></div>
     <div class="iy-bottom-l"><div class="iy-hp"><small>HEALTH</small><b id="iy-hp">100</b></div><div class="iy-ar"><small>ARMOR</small><b id="iy-ar">0</b><span id="iy-helm"></span></div><div class="iy-money" id="iy-money">$800</div></div>
     <div class="iy-bottom-r"><div class="iy-gun" id="iy-gun">K-12 WARDEN</div><div class="iy-ammo"><b id="iy-ammo">12</b><span id="iy-reserve">/ 24</span></div><div class="iy-slots" id="iy-slots"></div></div>
@@ -67,6 +69,7 @@ export function arenaView() {
     <div class="iy-spec" id="iy-spec" hidden></div>
     <button class="iy-touch-pause" id="iy-touch-pause" aria-label="Menu">❚❚</button>
     <button class="iy-touch-buy" id="iy-touch-buy">BUY</button>
+    <button class="iy-touch-orders" id="iy-touch-orders">ORDERS</button>
   </div>
   <div class="iy-touch" id="iy-touch" hidden>
     <div class="iy-stick-area" id="iy-stick-area"><div class="iy-stick-base" id="iy-stick-base"><div class="iy-stick" id="iy-stick"></div></div></div>
@@ -97,7 +100,9 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const root: HTMLElement = found;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
   document.body.dataset.iyActive = "true";
-  const touchDevice = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+  // touch UI only for real touch-first devices: a Steam Deck (touchscreen + trackpads) or a touch laptop reports
+  // "ontouchstart" but its primary pointer is fine, and showing thumbsticks there broke pointer lock and covered the HUD
+  const touchDevice = matchMedia("(pointer: coarse)").matches || ("ontouchstart" in window && !matchMedia("(any-pointer: fine)").matches);
   const settings: FpsSettings = loadSettings();
   let opts = loadOptions();
   const pad = new Pad();
@@ -169,7 +174,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     }
     player.yaw = me.yaw; player.pitch = 0; punch.set(0, 0);
     brains.forEach(b => { b.aimYaw = b.actor.yaw; b.aimPitch = 0; });
-    planRound(brains, world!.data, nav!);
+    planRound(brains, world!.data, nav!); clearOrders();
     for (const b of brains) botBuy(b.actor, item => buy(b.actor, item, true), match.round);
     brains.forEach(b => equip(b.actor, b.actor.primary ? "primary" : "secondary", true));
     droppedBomb = undefined; bombObj?.removeFromParent(); bombObj = undefined; chars.reset();
@@ -421,9 +426,14 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (["Tab", "Space", "KeyB"].includes(e.code)) e.preventDefault();
     if (e.repeat) { keys.add(e.code); return; }
     keys.add(e.code);
-    if (e.code === "Escape") { if (root.querySelector(".iy-buy:not([hidden])")) closePanel("iy-buy"); return; }
+    if (e.code === "Escape") { if (!$("iy-radio").hidden) { radioClose(); return; } if (root.querySelector(".iy-buy:not([hidden])")) closePanel("iy-buy"); return; }
     if (e.code === "KeyP") { setPaused(!paused); return; }
     if (paused) return;
+    if (!$("iy-radio").hidden) { // radio menu open: number keys pick an order (CS-style), anything else closes it
+      const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code); if (n) radioPick(Number(n[1]) - 1); else if (e.code === "KeyZ" || e.code === "Escape") radioClose();
+      return;
+    }
+    if (e.code === "KeyZ") { radioOpen(); return; }
     if (e.code === "KeyB") { if ($("iy-buy").hidden) openBuy(); else closePanel("iy-buy"); }
     if (e.code === "Tab") showBoard(false);
     if (!me.alive) { if (e.code === "Space" || e.code === "Mouse0") nextSpec(); return; }
@@ -475,12 +485,15 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     btn.addEventListener("pointerup", up); btn.addEventListener("pointercancel", up);
   });
   $("iy-touch-pause").addEventListener("click", () => setPaused(true));
+  // touch: ORDERS button toggles the radio, tap a row to pick (pointerdown: the HUD re-renders under taps)
+  $("iy-touch-orders").addEventListener("pointerdown", e => { e.preventDefault(); if ($("iy-radio").hidden) radioOpen(); else radioClose(); });
+  $("iy-radio-list").addEventListener("pointerdown", e => { const li = (e.target as HTMLElement).closest("li"); if (!li) return; e.preventDefault(); radioPick([...li.parentElement!.children].indexOf(li)); });
   $("iy-touch-buy").addEventListener("click", () => ($("iy-buy").hidden ? openBuy() : closePanel("iy-buy")));
 
   // ── panels ──
   function show(screen: "menu" | "hud") {
     root.dataset.screen = screen; $("iy-menu").hidden = screen !== "menu"; $("iy-hud").hidden = screen !== "hud";
-    $("iy-touch").hidden = !(screen === "hud" && touchDevice);
+    $("iy-touch").hidden = !(screen === "hud" && touchDevice && !pad.state.connected);
   }
   function closePanel(id: string) { const p = $(id); if (p.hidden) return; p.hidden = true; if (id !== "iy-board") lockPointer(); }
   function setPaused(v: boolean) {
@@ -518,7 +531,41 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (final) { playing = false; document.exitPointerLock?.(); p.querySelector("#iy-again")?.addEventListener("click", () => { p.hidden = true; startMatch(); }); p.querySelector("#iy-leave")?.addEventListener("click", () => { p.hidden = true; quit(); }); }
   }
   function nextSpec() { const mates = actors.filter(a => a.team === me.team && a.alive && a !== me); if (mates.length) specTarget = (specTarget + 1) % mates.length; }
-  function quit() { modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
+  // ── team orders (radio): offline matches only, online bots are run by the server ──
+  const RADIO: { label: string; pad: string; say: string; order: () => BotOrder | undefined | "site-a" | "site-b" }[] = [
+    { label: "Follow me", pad: "▲", say: "Roger, following.", order: () => ({ kind: "follow", leader: me }) },
+    { label: "Hold this position", pad: "▶", say: "Holding here.", order: () => ({ kind: "hold", at: { x: me.body.pos.x, z: me.body.pos.z }, look: player.yaw }) },
+    { label: "Take A site", pad: "Y", say: "Moving to A.", order: () => "site-a" },
+    { label: "Take B site", pad: "X", say: "Moving to B.", order: () => "site-b" },
+    { label: "Go go go — push them", pad: "▼", say: "Going in!", order: () => ({ kind: "push" }) },
+    { label: "Play your own game", pad: "◀", say: "Copy, on my own.", order: () => undefined },
+  ];
+  let padWas = false, orderLabel = "";
+  const myBots = () => brains.filter(b => b.actor.team === me.team && b.actor.alive && b.actor !== me);
+  function radioOpen(fromPad = false) {
+    if (!playing || paused || net.active || modes.ffa || !me.alive) return;
+    if (!myBots().length) { center("NO BOT TEAMMATES ALIVE", 1400); return; }
+    const pd = fromPad;
+    $("iy-radio-list").innerHTML = RADIO.map((r, i) => `<li><kbd>${pd ? r.pad : i + 1}</kbd>${r.label}</li>`).join("");
+    $("iy-radio-hint").textContent = pd ? "B to close" : "Z / Esc to close"; $("iy-radio").hidden = false; sfx.ui("click");
+  }
+  function radioClose() { $("iy-radio").hidden = true; }
+  function radioPick(i: number) {
+    const r = RADIO[i]; if (!r) return; radioClose();
+    const bots = myBots(); if (!bots.length) return;
+    const o = r.order();
+    for (const b of bots) orderBot(b, o === "site-a" ? { kind: "site", site: "A" } : o === "site-b" ? { kind: "site", site: "B" } : o, world!.data, nav!);
+    orderLabel = o === undefined ? "" : r.label.toUpperCase();
+    const el = $("iy-order"); el.textContent = orderLabel ? `BOTS: ${orderLabel}` : ""; el.hidden = !orderLabel;
+    // one of them answers in the feed, like a radio reply
+    const who = bots[Math.floor(Math.random() * bots.length)].actor;
+    const row = document.createElement("div"); row.className = "iy-kill iy-say"; row.innerHTML = `<span class="t-${who.team}">${esc(who.name)}</span><em>(RADIO) ${esc(r.say)}</em>`;
+    feed.prepend(row); setTimeout(() => row.remove(), 4000); while (feed.children.length > 6) feed.lastChild?.remove();
+    sfx.ui("click");
+  }
+  function clearOrders() { orderLabel = ""; $("iy-order").hidden = true; radioClose(); }
+
+  function quit() { clearOrders(); modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
 
   // settings panel
   function renderSettings() {
@@ -552,7 +599,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   $("iy-settings-open2").addEventListener("click", () => { $("iy-pause").hidden = true; renderSettings(); });
   $("iy-resume").addEventListener("click", () => setPaused(false));
   $("iy-quit").addEventListener("click", quit);
-  $("iy-controls-hint").textContent = touchDevice ? "Left thumb moves · drag right side to look · buttons on the right" : "WASD move · Shift walk · Ctrl crouch · Mouse fire / scope · R reload · E plant/defuse · B buy · Tab scores · 1-3 weapons · G grenade";
+  $("iy-controls-hint").textContent = touchDevice ? "Left thumb moves · drag right side to look · buttons on the right" : "WASD move · Shift walk · Ctrl crouch · Mouse fire / scope · R reload · E plant/defuse · B buy · Tab scores · 1-3 weapons · G grenade · Z bot orders";
   // a menu backdrop: build the selected map and slowly orbit it
   world = buildWorld(scene, opts.map, settings.graphics.quality); boxes = world.boxes; renderer.toneMappingExposure = world.data.atmosphere.exposure;
 
@@ -563,7 +610,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const realDt = Math.min(.25, (now - lastFrame) / 1000); lastFrame = now; const dt = Math.min(.05, realDt); realDtRef = realDt;
-    const ps = pad.poll();
+    let ps = pad.poll();
+    if (ps.connected !== padWas) { padWas = ps.connected; $("iy-touch").hidden = !(playing && touchDevice && !ps.connected); }
     if (!playing) { // menu: orbit camera around the map
       const t = now / 1000 * .06, d = world ? Math.max(...world.data.size) * .55 : 40;
       camera.position.set(Math.cos(t) * d, d * .42, Math.sin(t) * d); camera.lookAt(0, 0, 0); camera.fov = 55; camera.updateProjectionMatrix();
@@ -575,6 +623,14 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (paused) modes.padMenu(ps); // [modes]
     if (paused) { if (net.active) net.tick(now); renderer.clear(); renderer.render(scene, camera); return; }
 
+    // gamepad: team orders (d-pad up opens; d-pad / Y / X pick; B closes)
+    if (!$("iy-radio").hidden && ps.connected) {
+      const d = pad.pressed;
+      if (d.has("up")) radioPick(0); else if (d.has("right")) radioPick(1); else if (d.has("y")) radioPick(2); else if (d.has("x")) radioPick(3);
+      else if (d.has("down")) radioPick(4); else if (d.has("left")) radioPick(5); else if (ps.b) radioClose();
+      for (const k of ["up", "right", "down", "left", "x", "y", "b"]) d.delete(k);
+      ps = { ...ps, reload: false, next: false, knife: false, use: false, crouch: false, dpad: { up: false, down: false, left: false, right: false }, b: false };
+    } else if (ps.dpad.up && $("iy-buy").hidden && me?.alive) radioOpen(true);
     // gamepad: buy menu navigation
     if (!$("iy-buy").hidden && ps.connected) {
       const items = buyItems(), cols = 6;
@@ -752,6 +808,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   raf = requestAnimationFrame(frame);
   // test hook for the automated QA (dev builds only)
   if (import.meta.env.DEV) (window as unknown as { __iy: unknown }).__iy = {
+    radio: (i: number) => { radioOpen(); radioPick(i); },
+    get orders() { return brains.map(b => b.order?.kind ?? null); },
     get state() { return { playing, phase: match?.phase, round: match?.round, score: match?.score, me: me && { alive: me.alive, hp: me.health, money: me.money, pos: me.body.pos.toArray(), team: me.team, gun: me.weapon.spec.id }, alive: actors.filter(a => a.alive).length, bots: brains.map(b => ({ team: b.actor.team, state: b.state, alive: b.actor.alive, pos: b.actor.body.pos.toArray().map(n => +n.toFixed(1)) })) }; },
     look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
     buy: (id: WeaponId | Gear) => buy(me, id), start: startMatch, skipFreeze: () => { if (match) match.phaseEnds = performance.now(); },
