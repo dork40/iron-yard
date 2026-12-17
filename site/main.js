@@ -12,18 +12,6 @@ const P = [
     links: [['GitHub', 'https://github.com/dork40/hyprland-rice']],
   },
   {
-    id: 'rc', cat: 'software', repo: 'dork40/hermes-rc', year: 2026,
-    name: 'Hermes RC', sub: 'with the Tether app',
-    line: 'Type /rc on the PC, scan the code, and your Hermes Agent session is live on your phone.',
-    tags: ['Hermes plugin', 'Python', 'Kotlin'],
-    badge: 'In the official Hermes plugin catalog',
-    term: ['you@pc ~ $ hermes', '› /rc', '  Scan this with Tether to continue on your phone.', '  ▄▄▄▄▄▄▄ ▄ ▄▄ ▄▄▄▄▄▄▄', '  █ ▄▄▄ █ ▀█▄█ █ ▄▄▄ █', '  █ ███ █ ▄▀ ▀ █ ███ █', '  paired with Pixel · session live'],
-    body: `<p>Replies stream in as they're written, tool calls show up as log lines, and questions pop up as cards you can answer with a tap. The terminal and the phone stay in sync because both watch the same session.</p>
-<p>Approvals stay on the PC on purpose: the phone can't approve commands. Quick buttons, voice input and notifications for "finished" are built in.</p>`,
-    install: 'hermes plugins install hermes-rc',
-    links: [['GitHub', 'https://github.com/dork40/hermes-rc']],
-  },
-  {
     id: 'lectern', cat: 'software', repo: 'dork40/lectern', year: 2026,
     name: 'Lectern', sub: 'audiobook player',
     line: 'A calm audiobook player for Linux, and now Android. Sleep timers, chapters, boost, casting.',
