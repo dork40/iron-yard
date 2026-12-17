@@ -14,7 +14,7 @@ export type Atmosphere = {
   skyTop: string; skyHorizon: string; fog: string; fogNear: number; fogFar: number; sun: string; sunIntensity: number;
   sunDir: [number, number, number]; ambient: string; ground: string; lampColor: string; exposure: number; night?: boolean;
 };
-export type Block = { x0: number; x1: number; z0: number; z1: number; h: number; y?: number; m: "sand" | "plaster" | "stone" | "brick" | "wood"; walk?: boolean };
+export type Block = { x0: number; x1: number; z0: number; z1: number; h: number; y?: number; m: "sand" | "plaster" | "stone" | "brick" | "wood" | "metal"; walk?: boolean };
 export type Rect = [number, number, number, number]; // minX, maxX, minZ, maxZ
 export type MapData = {
   id: ArenaMapId; name: string; description: string; size: [number, number]; ground: "concrete" | "asphalt" | "sand";

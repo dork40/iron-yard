@@ -15,13 +15,21 @@ function ac() {
 }
 export function setVolume(v: number) { if (master) master.gain.value = v; }
 
-type Where = { dist: number; pan: number } | undefined;
+/** dist/pan from the listener; rx/rz = source position in listener space (metres right / ahead) for HRTF direction;
+ *  occluded = no line of sight (a wall between), which muffles it further. */
+type Where = { dist: number; pan: number; rx?: number; rz?: number; occluded?: boolean } | undefined;
 function out(c: AudioContext, where: Where, gain: number) {
   const g = c.createGain(), d = where?.dist ?? 0;
-  g.gain.value = gain * (where ? Math.min(1, 6 / Math.max(6, d)) ** 1.15 : 1);
+  g.gain.value = gain * (where ? Math.min(1, 6 / Math.max(6, d)) ** 1.15 : 1) * (where?.occluded ? .7 : 1);
   if (!where) { g.connect(master!); return g; }
+  const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.max(where.occluded ? 600 : 900, (where.occluded ? 5200 : 16000) - d * 260); // far = muffled
+  if (where.rx !== undefined && where.rz !== undefined && typeof c.createPanner === "function") {
+    // binaural direction (front/back/left/right) via HRTF; loudness stays our own distance curve
+    const p = c.createPanner(); p.panningModel = "HRTF"; p.distanceModel = "linear"; p.rolloffFactor = 0; p.refDistance = 1; p.maxDistance = 1e4;
+    const l = Math.hypot(where.rx, where.rz) || 1; p.positionX.value = where.rx / l; p.positionY.value = 0; p.positionZ.value = -where.rz / l;
+    g.connect(lp).connect(p).connect(master!); return g;
+  }
   const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, where.pan));
-  const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.max(900, 16000 - d * 260); // far = muffled
   g.connect(lp).connect(p).connect(master!); return g;
 }
 function noise(c: AudioContext, dest: AudioNode, t: number, dur: number, f0: number, f1: number, q = .7, type: BiquadFilterType = "lowpass") {
@@ -47,9 +55,26 @@ export function gunshot(kind: GunSound, where?: Where) {
   tone(c, g, t, kind === "sniper" || kind === "shotgun" ? .25 : .11, kind === "pistol" ? 180 : 120, 45, "sine", kind === "sniper" ? 1.4 : .9);
   if (where && where.dist > 25) noise(c, g, t + .04, .4, 900, 200, .5); // distant echo
 }
-export function step(where: Where, run: boolean) {
+export type Surface = "metal" | "wood" | "dirt" | "concrete";
+let stepAlt = 0;
+/** Footstep by surface. Each surface has its own recognisable character so you can tell where someone is:
+ *  metal = ringing clank (containers, cars), wood = hollow knock (crates, doors, boards), dirt = gritty crunch (sand),
+ *  concrete = dry heel tap. Left/right feet alternate slightly in pitch. */
+export function step(where: Where, run: boolean, surface: Surface = "concrete") {
   if (isMuted()) return; const c = ac(); if (!c) return; const t = c.currentTime;
-  const g = out(c, where, run ? .22 : .1); noise(c, g, t, .07, 1800, 300, 1.2, "bandpass"); tone(c, g, t, .05, 90, 50, "sine", .5);
+  const foot = (stepAlt ^= 1) ? 1 : .93, v = .9 + Math.random() * .2;
+  const g = out(c, where, (run ? .24 : .1) * v);
+  if (surface === "metal") {
+    noise(c, g, t, .05, 4200 * foot, 1500, 3, "bandpass");
+    tone(c, g, t, .32, 486 * foot, 470 * foot, "triangle", .38); tone(c, g, t, .22, 1290 * foot, 1240 * foot, "sine", .22); tone(c, g, t + .004, .4, 213 * foot, 205 * foot, "sine", .3);
+  } else if (surface === "wood") {
+    noise(c, g, t, .09, 900 * foot, 260, 2.4, "bandpass"); tone(c, g, t, .11, 190 * foot, 120, "sine", .9); tone(c, g, t + .01, .06, 420 * foot, 300, "triangle", .25);
+  } else if (surface === "dirt") {
+    for (let k = 0; k < 4; k++) noise(c, g, t + k * .014 + Math.random() * .006, .05, 3200 + Math.random() * 1600, 900, .9, "bandpass");
+    noise(c, g, t, .12, 700, 160, .7); tone(c, g, t, .05, 80, 45, "sine", .35);
+  } else {
+    noise(c, g, t, .045, 2600 * foot, 700, 1.6, "bandpass"); noise(c, g, t + .045, .05, 1900 * foot, 500, 1.4, "bandpass"); tone(c, g, t, .04, 110, 60, "sine", .45);
+  }
 }
 export function hitmarker(head: boolean, kill: boolean) {
   if (isMuted()) return; const c = ac(); if (!c) return; const t = c.currentTime, g = out(c, undefined, .35);

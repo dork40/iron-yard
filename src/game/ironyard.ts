@@ -4,7 +4,7 @@ import * as THREE from "three";
 import "./arena.css";
 import { aimDir, applyDamage, canSee, eyeOf, makeActor, traceShot, type Actor } from "./combat";
 import { botBuy, makeBrain, orderBot, planRound, think, type BotOrder, type BotSkill, type Brain, type BotWorld } from "./bots";
-import { arenaMapIds, maps, type ArenaMapId, type Box, type Rect } from "./map-data";
+import { arenaMapIds, footprints, maps, type ArenaMapId, type Box, type PropId, type Rect } from "./map-data";
 import { Match, RULES, type MatchEvent, type MatchLength } from "./match";
 import { NavGrid, rayBoxes } from "./nav";
 import { Pad } from "./pad";
@@ -57,6 +57,7 @@ export function arenaView() {
     <div class="iy-cross" id="iy-cross"><i></i><i></i><i></i><i></i><b></b></div>
     <div class="iy-hit" id="iy-hit"><i></i><i></i><i></i><i></i></div>
     <div class="iy-dmg" id="iy-dmg"></div>
+    <div class="iy-nums" id="iy-nums"></div>
     <div class="iy-center" id="iy-center"></div>
     <div class="iy-radio" id="iy-radio" hidden><b>TEAM ORDERS</b><ol id="iy-radio-list"></ol><small id="iy-radio-hint"></small></div>
     <div class="iy-order" id="iy-order" hidden></div>
@@ -221,11 +222,11 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   function shoot(a: Actor, now: number, scoped: boolean): boolean {
     const w = a.weapon; if (!w.canFire(now)) return false;
     if (w.spec.slot !== "melee" && w.ammo <= 0) { if (w.reserve > 0) reload(a); return false; }
-    const kick = w.fired(now), spec = w.spec;
+    const off = w.fired(now), spec = w.spec; // fixed spray pattern offset for this bullet [up, right]
     const speed01 = a.body.speed2d() / spec.maxSpeed, spread = inaccuracy(spec, speed01, a.body.crouch > .5, !a.body.grounded, scoped);
-    const yaw = a === me ? player.yaw + punch.y * 2 : a.yaw, pitch = a === me ? player.pitch + punch.x * 2 : a.pitch;
+    const yaw = a === me ? player.yaw - off[1] + punch.y : a.yaw, pitch = a === me ? player.pitch + off[0] + punch.x : a.pitch;
     const origin = eyeOf(a, tmpO.clone());
-    let anyHit = false, killed = false, head = false;
+    let anyHit = false, killed = false, head = false; const dealt = new Map<Actor, { dmg: number; head: boolean; at: THREE.Vector3 }>();
     for (let p = 0; p < (spec.pellets ?? 1); p++) {
       const r = Math.sqrt(Math.random()) * spread, th = Math.random() * Math.PI * 2;
       const dir = aimDir(yaw + Math.cos(th) * r, pitch + Math.sin(th) * r, tmpD.clone());
@@ -238,6 +239,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       else if (res.victim) {
         const dead = applyDamage(res.victim, a, res.damage, res.armorDamage, now);
         fx.impact(res.end, undefined, now, true); anyHit = true; head ||= res.group === "head";
+        if (a === me) { const d = dealt.get(res.victim) ?? { dmg: 0, head: false, at: res.end.clone() }; d.dmg += res.damage; d.head ||= res.group === "head"; dealt.set(res.victim, d); }
         if (res.victim === me) onHurt(a, res.damage);
         if (dead) { killed = true; onKill(a, res.victim, spec.id, res.group === "head"); }
         else if (res.victim.isBot) { const vb = brains.find(b => b.actor === res.victim); if (vb && !vb.target) { vb.lastKnown = a.body.pos.clone(); vb.lastKnownAt = now; vb.state = "hunt"; } }
@@ -251,8 +253,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     sfx.gunshot(spec.slot === "melee" ? "knife" : spec.id === "awp" || spec.id === "ssg" ? "sniper" : spec.id === "nova" ? "shotgun" : spec.id === "ranger50" ? "deagle" : spec.sound, where);
     roundNoises.push({ pos: a.body.pos.clone(), at: now, team: a.team });
     if (a === me) {
-      shots++; if (anyHit) { hits++; hitMarker(head, killed); }
-      punch.x += kick[0] * .5; punch.y += kick[1] * .5;
+      shots++; if (anyHit) { hits++; hitMarker(head, killed); for (const [v, d] of dealt) damageNumber(v, d.dmg, d.head, !v.alive, d.at); }
       vm.fire(now, Math.min(1, spec.damage / 60)); pad.rumble(.25, .5, 60);
       if (spec.scope && !spec.automatic) { scopeLevel = 0; } // unscope after a bolt shot
     }
@@ -273,31 +274,74 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     }
     return d.clone().negate();
   };
-  const soundAt = (p: THREE.Vector3) => {
+  const soundAt = (p: THREE.Vector3, occlusion = false) => {
     const eye = camera.position, dx = p.x - eye.x, dz = p.z - eye.z, dist = Math.hypot(dx, dz);
-    const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-    return { dist, pan: dist > .1 ? (dx * right.x + dz * right.z) / dist : 0 };
+    const yaw = camera.rotation.y, rx = dx * Math.cos(yaw) - dz * Math.sin(yaw), rz = -dx * Math.sin(yaw) - dz * Math.cos(yaw); // listener space: right, ahead
+    const occluded = occlusion && dist > 2 && !canSee(eye, new THREE.Vector3(p.x, p.y + 1.2, p.z), boxes);
+    return { dist, pan: dist > .1 ? rx / dist : 0, rx, rz, occluded };
   };
+  // what each actor is standing on, for footstep sounds
+  const PROP_SURFACE: Partial<Record<PropId, sfx.Surface>> = { container_blue: "metal", container_red: "metal", container_green: "metal", container_orange: "metal", car_sedan: "metal", car_wreck: "metal", forklift: "metal", barrel_red: "metal", barrel_blue: "metal", barrier: "concrete",
+    crate: "wood", crate_small: "wood", crate_stack: "wood", pallets: "wood", barrel_wood: "wood", wood_door_open: "wood", sandbags: "dirt" };
+  function surfaceUnder(a: Actor): sfx.Surface {
+    const d = world!.data, p = a.body.pos, y = p.y;
+    if (y > .05) {
+      for (const b of d.blocks ?? []) if (Math.abs((b.y ?? 0) + b.h - y) < .08 && p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1) return b.m === "wood" ? "wood" : b.m === "metal" ? "metal" : b.m === "sand" ? "dirt" : "concrete";
+      for (const o of d.props) { const [hx, hy, hz] = footprints[o.p], sw = (o.r ?? 0) % 2 === 1, ex = sw ? hz : hx, ez = sw ? hx : hz; if (Math.abs((o.y ?? 0) + hy * 2 - y) < .1 && Math.abs(p.x - o.x) <= ex + .2 && Math.abs(p.z - o.z) <= ez + .2) return PROP_SURFACE[o.p] ?? "concrete"; }
+    }
+    return d.ground === "sand" ? "dirt" : "concrete";
+  }
 
   // ── kills, feed, hit feedback ──
   const feed = $("iy-feed");
-  function onKill(killer: Actor, victim: Actor, weapon: WeaponId, head: boolean) {
-    killer.kills++; if (killer.team !== victim.team) killer.money = Math.min(RULES.maxMoney, killer.money + weapons[weapon].killReward);
+  function onKill(killer: Actor, victim: Actor, weapon: WeaponId, head: boolean, via?: "he" | "molotov") {
+    if (killer !== victim) killer.kills++; if (killer.team !== victim.team) killer.money = Math.min(RULES.maxMoney, killer.money + (via ? 300 : weapons[weapon].killReward));
     for (const [aid, dmg] of victim.damageThisRound) if (aid !== killer.id && dmg >= 40) { const as = actors.find(x => x.id === aid); if (as) as.assists++; }
     if (killer === me) kills++;
     if (victim.hasBomb) { victim.hasBomb = false; droppedBomb = victim.body.pos.clone(); placeBombModel(droppedBomb, false); }
     if (match.planting?.by === victim) match.cancelPlant(victim);
     if (match.defusing?.by === victim) match.cancelDefuse(victim);
-    const row = document.createElement("div"); row.className = `iy-kill${killer === me || victim === me ? " me" : ""}`;
-    row.innerHTML = `<span class="t-${killer.team}">${esc(killer.name)}</span><em>${esc(weapons[weapon].name)}${head ? " ✛" : ""}</em><span class="t-${victim.team}">${esc(victim.name)}</span>`;
-    feed.prepend(row); setTimeout(() => row.remove(), 6000); while (feed.children.length > 6) feed.lastChild?.remove();
+    let assister: Actor | undefined, top = 39; for (const [aid, dmg] of victim.damageThisRound) if (aid !== killer.id && dmg > top) { const as = actors.find(x => x.id === aid); if (as && as.team !== victim.team) { assister = as; top = dmg; } }
+    feedRow(killer, victim, via ?? weapon, head, assister);
     if (victim === me) { specTarget = 0; scopeLevel = 0; center(`KILLED BY ${killer.name.toUpperCase()} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`, 3000); }
     modes.onKill(killer, victim, weapon, head, performance.now()); // [modes]
   }
+  // CS-style feed row: killer [+ assister]  weapon glyph  [headshot]  victim. Rows you're in get the red edge.
+  const WEAPON_TAG: Partial<Record<WeaponId, string>> = { knife: "KNIFE", p18: "P-18", k12: "K-12", ranger50: ".50", mx10: "MX-10", mp9: "MP-9", nova: "NOVA", ak: "B-47", m4: "Y-4", ssg: "SSG", awp: ".338" };
+  const HS_SVG = `<svg class="iy-hs" viewBox="0 0 16 16" aria-label="headshot"><path d="M8 1.5c-3 0-5 2.1-5 4.9 0 1.6.7 2.8 1.6 3.6v2.3c0 .5.4.9.9.9h1v-1.6h1v1.6h1v-1.6h1v1.6h1c.5 0 .9-.4.9-.9V10c.9-.8 1.6-2 1.6-3.6 0-2.8-2-4.9-5-4.9zM5.9 8.9a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zm4.2 0a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6z"/></svg>`;
+  function feedRow(killer: Actor, victim: Actor, weapon: WeaponId | "he" | "molotov" | "bomb", head: boolean, assister?: Actor) {
+    const row = document.createElement("div"); row.className = `iy-kill${killer === me || victim === me || assister === me ? " me" : ""}${killer === me ? " mine" : ""}`;
+    const tag = weapon === "he" ? "FRAG" : weapon === "molotov" ? "FIRE" : weapon === "bomb" ? "C4" : WEAPON_TAG[weapon] ?? weapons[weapon].name;
+    const self = killer === victim;
+    row.innerHTML = `${self ? "" : `<span class="t-${killer.team}">${esc(killer.name)}</span>${assister ? `<small>+</small><span class="t-${assister.team} as">${esc(assister.name)}</span>` : ""}`}<em class="iy-wtag">${esc(tag)}</em>${head ? HS_SVG : ""}<span class="t-${victim.team}">${esc(victim.name)}</span>`;
+    feed.prepend(row); setTimeout(() => row.remove(), 7000); while (feed.children.length > 6) feed.lastChild?.remove();
+  }
   const hitEl = $("iy-hit");
-  function hitMarker(head: boolean, kill: boolean) {
+  function hitMarker(head: boolean, kill: boolean, dmg?: number, victim?: Actor) {
     hitEl.dataset.kind = kill ? "kill" : head ? "head" : "body"; hitEl.classList.remove("on"); void hitEl.offsetWidth; hitEl.classList.add("on");
     sfx.hitmarker(head, kill);
+    if (dmg !== undefined && victim) damageNumber(victim, dmg, head, kill); // online: the server's confirmed damage
+  }
+  // floating damage numbers above whoever you hit; hits on the same target within 0.5 s stack into one number
+  const numsEl = $("iy-nums"), nums: { el: HTMLElement; pos: THREE.Vector3; born: number; victim: Actor; dmg: number; x: number }[] = [], projV = new THREE.Vector3();
+  function damageNumber(victim: Actor, dmg: number, head: boolean, kill: boolean, at?: THREE.Vector3) {
+    if (dmg <= 0) return; const now = performance.now();
+    const last = nums.find(n => n.victim === victim && now - n.born < 500);
+    const n = last ?? { el: document.createElement("b"), pos: (at ?? eyeOf(victim)).clone().setY(victim.body.pos.y + victim.body.eye + .35), born: now, victim, dmg: 0, x: (Math.random() - .5) * 26 };
+    n.dmg += Math.round(dmg); n.born = now; n.el.textContent = String(n.dmg); n.el.className = `${head ? "head" : ""}${kill ? " kill" : ""}`;
+    if (!last) { numsEl.append(n.el); nums.push(n); }
+    if (import.meta.env.DEV) numLog.push({ v: victim.id, total: n.dmg, head, kill });
+  }
+  function updateNums(now: number) {
+    for (let i = nums.length - 1; i >= 0; i--) {
+      const n = nums[i], t = (now - n.born) / numMs;
+      if (t >= 1) { n.el.remove(); nums.splice(i, 1); continue; }
+      projV.copy(n.pos); projV.y += t * .5; projV.project(camera);
+      if (projV.z > 1) { n.el.style.opacity = "0"; continue; }
+      const x = (projV.x * .5 + .5) * root.clientWidth + n.x, y = (-projV.y * .5 + .5) * root.clientHeight;
+      n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${(t < .12 ? 1.35 - t * 3 : 1).toFixed(2)})`;
+      n.el.style.opacity = String(t < .6 ? 1 : 1 - (t - .6) / .4);
+    }
   }
   const dmgEl = $("iy-dmg");
   function onHurt(from: Actor, amount: number) {
@@ -379,7 +423,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
         sfx.explosion(soundAt(n.pos)); fx.impact(n.pos.clone(), undefined, now);
         for (const a of net.active ? [] : actors) { if (!a.alive) continue; const d = a.body.pos.clone().setY(a.body.pos.y + 1).distanceTo(n.pos); if (d < 8 && canSee(n.pos, eyeOf(a), boxes)) {
           let dmg = 98 * (1 - d / 8); if (a.armor) { dmg *= .5; a.armor = Math.max(0, a.armor - dmg * .5); }
-          if (applyDamage(a, n.owner, Math.round(dmg), 0, now)) onKill(n.owner, a, "knife", false); else if (a === me) onHurt(n.owner, dmg);
+          if (applyDamage(a, n.owner, Math.round(dmg), 0, now)) onKill(n.owner, a, n.owner.weapon.spec.id, false, "he"); else if (a === me) onHurt(n.owner, dmg);
         } }
       } else if (n.kind === "flash") {
         for (const a of net.active ? [] : actors) {
@@ -661,7 +705,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       const footY = me.body.pos.y; if (Math.abs(footY - camFootY) > .6 || !me.body.grounded) camFootY = footY; else camFootY += (footY - camFootY) * Math.min(1, dt * 14);
       const dip = Math.max(0, 1 - (now - me.body.landedAt) / 220) * landDip;
       camera.position.set(me.body.pos.x, camFootY + me.body.eye - dip, me.body.pos.z);
-      camera.rotation.set(player.pitch + punch.x, player.yaw + punch.y, 0);
+      const so = me.weapon.sprayNow(now); viewKick.x += (so[0] * .5 - viewKick.x) * Math.min(1, dt * 30); viewKick.y += (-so[1] * .5 - viewKick.y) * Math.min(1, dt * 30);
+      camera.rotation.set(player.pitch + punch.x + viewKick.x, player.yaw + punch.y + viewKick.y, 0);
     } else { // spectate: follow their eyes
       const e = eyeOf(watch); camera.position.lerp(e, Math.min(1, dt * 12)); camera.rotation.set(watch.pitch, watch.yaw, 0);
     }
@@ -672,7 +717,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     chars.sync(actors, dt, now, watch, modes.ffa ? undefined : me.team); // [modes] no teammates in FFA
     vm.hidden = !me.alive || scopeLevel > 0 || watch !== me || modes.cinematic;
     vm.update(dt, now, me.body.speed2d() / Math.max(.1, me.weapon.spec.maxSpeed), me.body.grounded, me.weapon.reloadProgress(now), adsHeld && !scopeLevel ? 1 : 0);
-    fx.update(now);
+    fx.update(now); updateNums(now);
     renderer.clear(); renderer.render(scene, camera); vm.render(renderer);
 
     // ── HUD ──
@@ -749,11 +794,15 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     }
     updateNades(dt, now);
   }
-  let realDtRef = 1 / 60; let camFootY = 0; const landDip = .045;
+  let numMs = 900; const numLog: { v: number; total: number; head: boolean; kill: boolean }[] = [];
+  const stepLog: { id: number; surf: sfx.Surface; rx?: number; rz?: number; occluded?: boolean }[] = [];
+  let realDtRef = 1 / 60; let camFootY = 0; const landDip = .045; const viewKick = new THREE.Vector2();
   function footsteps(a: Actor, now: number) {
     const sp = a.body.speed2d(); if (!a.body.grounded || sp < 3.2 || a.body.crouch > .5) return; // walking/crouching is silent, like CS
     const last = stepAt.get(a.id) ?? 0; if (now - last < 330) return; stepAt.set(a.id, now);
-    if (a !== me) sfx.step(soundAt(a.body.pos), true); else sfx.step(undefined, false);
+    const surf = surfaceUnder(a), where = a === me ? undefined : soundAt(a.body.pos, true);
+    if (a !== me) sfx.step(where, true, surf); else sfx.step(undefined, false, surf);
+    if (import.meta.env.DEV) { stepLog.push({ id: a.id, surf, rx: where?.rx, rz: where?.rz, occluded: where?.occluded }); if (stepLog.length > 200) stepLog.shift(); }
     roundNoises.push({ pos: a.body.pos.clone(), at: now, team: a.team });
   }
   function updateHud(now: number, watch: Actor) {
@@ -814,7 +863,11 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
     buy: (id: WeaponId | Gear) => buy(me, id), start: startMatch, skipFreeze: () => { if (match) match.phaseEnds = performance.now(); },
     fire: (v: boolean) => { fireHeld = v; firedThisPress = false; }, key: (code: string, down: boolean) => (down ? keys.add(code) : keys.delete(code)),
-    teleport: (x: number, z: number) => me.body.pos.set(x, 0, z), god: () => { me.health = 99999; },
+    teleport: (x: number, z: number, y = 0) => me.body.pos.set(x, y, z), god: () => { me.health = 99999; },
+    surface: () => surfaceUnder(me), stepLog, actorAt: (id: number, x: number, z: number, y = 0) => { const a = actors.find(q => q.id === id); a?.body.pos.set(x, y, z); return Boolean(a); },
+    get actors() { return actors.map(a => ({ id: a.id, name: a.name, team: a.team, alive: a.alive, hp: a.health, kills: a.kills, deaths: a.deaths, pos: a.body.pos.toArray() })); },
+    feed: () => [...feed.children].map(r => (r as HTMLElement).innerText), nums: () => nums.map(n => n.el.textContent), numLog, slowNums: (ms: number) => { numMs = ms; },
+    spray: () => me.weapon.sprayNow(performance.now()),
   };
   if (import.meta.env.DEV) { const t = modes.testHooks(), w = window as unknown as { __iy: object }; Object.defineProperties(w.__iy, Object.getOwnPropertyDescriptors(t)); } // [modes]
   stop = () => {
