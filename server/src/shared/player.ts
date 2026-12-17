@@ -17,6 +17,8 @@ export const MOVE = {
 export class Body {
   pos = new THREE.Vector3(); vel = new THREE.Vector3(); grounded = true; crouch = 0; // 0 standing .. 1 crouched
   landedAt = 0; lastAir = 0; jumpHeld = false; stamina = 0;
+  /** fun maps (bhop course): no landing slowdown */
+  noLandSlow = false;
   constructor(readonly boxes: () => Box[]) {}
   get height() { return MOVE.height + (MOVE.crouchHeight - MOVE.height) * this.crouch; }
   get eye() { return MOVE.eye + (MOVE.crouchEye - MOVE.eye) * this.crouch; }
@@ -79,7 +81,7 @@ export class Body {
     if (!this.grounded) {
       const ny = this.pos.y + this.vel.y * dt;
       if (this.vel.y > 0 && this.hit(this.pos.x, ny, this.pos.z)) { this.vel.y = 0; } // head bonk
-      else if (ny <= floor) { const impact = -this.vel.y; this.pos.y = floor; this.vel.y = 0; this.grounded = true; this.landedAt = now; if (impact > 3) { const k = impact > 7 ? .6 : .8; this.vel.x *= k; this.vel.z *= k; } this.stamina = Math.min(1, this.stamina + .4); }
+      else if (ny <= floor) { const impact = -this.vel.y; this.pos.y = floor; this.vel.y = 0; this.grounded = true; this.landedAt = now; if (impact > 3 && !this.noLandSlow) { const k = impact > 7 ? .6 : .8; this.vel.x *= k; this.vel.z *= k; } this.stamina = Math.min(1, this.stamina + .4); }
       else this.pos.y = ny;
     } else if (this.pos.y > floor + .02) { // walked off an edge
       if (this.pos.y - floor <= MOVE.stepHeight) this.pos.y = floor; else { this.grounded = false; this.lastAir = now; }

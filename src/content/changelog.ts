@@ -4,6 +4,18 @@ export type ChangelogEntry = { version: string; date: string; title: string; sec
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: "6.8.0",
+    date: "2026-12-16",
+    title: "Iron Yard: Kasbah and the Hop Yard",
+    sections: [
+      { heading: "Maps", items: [
+        "Kasbah: a second full-size bomb map. A walled old quarter with a long A main, mid into the connector, and a B lane with a wooden balcony. Same scale and timings as Sandstone. Online too.",
+        "Hop Yard (Bhop Course mode): a bunny-hop run over a sand pit. Hold jump to hop, checkpoints every few pads, touch the sand and you're back at the last one. Your best time is saved. It's bhop only: there are no surf ramps.",
+        "Aim Yard (from 6.5) is the aim map for 1v1 duels.",
+      ] },
+    ],
+  },
+  {
     version: "6.7.0",
     date: "2026-12-16",
     title: "Iron Yard: clip your killcam, invite friends",
