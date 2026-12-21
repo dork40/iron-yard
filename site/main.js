@@ -35,6 +35,17 @@ const P = [
     links: [['GitHub', 'https://github.com/dork40/mural']],
   },
   {
+    id: 'clickwell', cat: 'software', repo: 'dork40/clickwell', year: 2026,
+    name: 'Clickwell', sub: 'mouse settings',
+    line: 'Mouse settings for Linux: RGB colour, speed, scrolling, buttons, and a fix for double-clicking switches.',
+    tags: ['Python', 'GTK 4', 'Wayland & X11'],
+    shots: ['clickwell-lighting', 'clickwell-violet', 'clickwell-settings'],
+    body: `<p>Pick any RGB colour and brightness, or match it to your wallpaper. Lighting is built in for the HyperX Pulsefire Haste, and other RGB mice go through OpenRGB or libratbag.</p>
+<p>Speed, acceleration, scrolling, buttons and click debounce work with every mouse. Runs on Hyprland, Sway, KDE, GNOME and X11.</p>`,
+    install: 'git clone https://github.com/dork40/clickwell && cd clickwell && ./install.sh',
+    links: [['GitHub', 'https://github.com/dork40/clickwell']],
+  },
+  {
     id: 'wirechat', cat: 'software', repo: 'dork40/wire', year: 2026,
     name: 'wire', sub: 'terminal messenger',
     line: 'Encrypted chat in the terminal: usernames, rooms, groups, file transfer and screen sharing.',
