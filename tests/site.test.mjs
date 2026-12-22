@@ -27,6 +27,7 @@ for (const p of P.filter(p => p.shots)) {
   assert(existsSync(small), `${small} exists`);
   assert(statSync(small).size < statSync(big).size, `${small} is smaller than the original`);
 }
+for (const p of P) for (const x of p.shots || []) assert(existsSync(`site/img/${x}.webp`), `${p.id}: site/img/${x}.webp exists`);
 assert(js.includes('srcset="img/t/${p.shots[0]}.webp 640w'), "list thumbnails use the small version via srcset");
 
 const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));

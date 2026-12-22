@@ -25,7 +25,7 @@ for (const p of P) {
 <meta name="description" content="${esc(p.line)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="gobbagoosh">
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(p.line)}">
-<meta property="og:url" content="${url}"><meta property="og:image" content="https://gobbagoosh.com/og/${p.id}.jpg">
+<meta property="og:url" content="${url}"><meta property="og:image" content="https://gobbagoosh.com/og/${p.id}.jpg?v=${v(`og/${p.id}.jpg`)}">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0c0b0a">
 <link rel="canonical" href="${url}"><meta http-equiv="refresh" content="0; url=${to}">
