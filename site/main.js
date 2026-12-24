@@ -161,12 +161,16 @@ function setIntro(tab) {
   setTimeout(() => { intro.querySelector('h1').innerHTML = h; intro.querySelector('.lede').textContent = p; intro.classList.remove('swap'); }, 220);
 }
 
-function render(tab) {
-  setIntro(tab); curTab = tab;
-  const items = P.filter(p => tab === 'game' ? p.cat === 'game' : p.cat !== 'game')
-    // Leaderboard: most GitHub stars first; ties keep their written order.
+// Leaderboard: most GitHub stars first; ties keep their written order.
+function ranked(tab) {
+  return P.filter(p => tab === 'game' ? p.cat === 'game' : p.cat !== 'game')
     .map((p, i) => ({ p, i, s: (p.repo && stars[p.repo]) || 0 }))
     .sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.p);
+}
+
+function render(tab) {
+  setIntro(tab); curTab = tab;
+  const items = ranked(tab);
   list.innerHTML = items.map((p, i) => `
     <li>
       <button class="row" data-id="${p.id}" style="--d:${i * 35}ms">
@@ -221,7 +225,7 @@ if (fine) {
 // detail sheet
 function open(id) {
   const p = P.find(x => x.id === id); if (!p) return;
-  $('#sheet-meta').innerHTML = `<span>${CAT[p.cat]}</span><span>${p.tags.map(esc).join(' · ')}</span>${p.repo && stars[p.repo] ? `<span>★ ${stars[p.repo]}</span>` : ''}`;
+  $('#sheet-meta').innerHTML = `<span>${CAT[p.cat]}</span><span>${p.tags.map(esc).join(' · ')}</span>${p.repo ? `<span id="sheet-star" data-repo="${p.repo}">${stars[p.repo] ? `★ ${stars[p.repo]}` : ''}</span>` : ''}`;
   $('#sheet-title').innerHTML = `${esc(p.name)} <em>${esc(p.sub)}</em>`;
   $('#sheet-lede').textContent = p.line;
   const shots = $('#sheet-shots');
@@ -261,22 +265,52 @@ sheet.addEventListener('click', async e => {
   try { await navigator.clipboard.writeText(b.dataset.copy); b.classList.add('done'); b.querySelector('.ok').textContent = 'Copied'; setTimeout(() => { b.classList.remove('done'); b.querySelector('.ok').textContent = 'Copy'; }, 1600); } catch { }
 });
 
-// live stars from GitHub (cached for an hour)
+// Live stars from GitHub. A visible page asks again every 75 s, and at once when you come back to it.
+// GitHub allows 60 requests an hour without a login; that is 48, and open tabs share one answer.
+const STARS_KEY = 'gg-stars-v2', STARS_EVERY = 75e3;
+let starTimer = 0, starsBusy = false;
+function savedStars() { try { return JSON.parse(localStorage.getItem(STARS_KEY)) || {}; } catch { return {}; } }
+function saveStars(x) { try { localStorage.setItem(STARS_KEY, JSON.stringify(x)); } catch { } }
 async function loadStars() {
-  const key = 'gg-stars-v1';
-  try {
-    const c = JSON.parse(localStorage.getItem(key) || 'null');
-    if (c && Date.now() - c.t < 3600e3) { Object.assign(stars, c.s); return paintStars(); }
-  } catch { }
-  try {
-    const r = await fetch('https://api.github.com/users/dork40/repos?per_page=100');
-    if (!r.ok) return;
-    for (const x of await r.json()) if (x.stargazers_count) stars[x.full_name] = x.stargazers_count;
-    localStorage.setItem(key, JSON.stringify({ t: Date.now(), s: stars }));
-    paintStars();
-  } catch { }
+  if (starsBusy) return;
+  starsBusy = true;
+  clearTimeout(starTimer);
+  let c = savedStars();
+  if (c.s) useStars(c.s);
+  if (!(Date.now() < c.next)) {
+    c = { s: c.s, next: Date.now() + STARS_EVERY };
+    try {
+      const r = await fetch('https://api.github.com/users/dork40/repos?per_page=100');
+      if (r.ok) {
+        c.s = Object.fromEntries((await r.json()).map(x => [x.full_name, x.stargazers_count]));
+        useStars(c.s);
+      } else if (r.status === 403 || r.status === 429) { // used up: the last numbers stay until GitHub answers again
+        c.next = Math.max(c.next, 1000 * (Number(r.headers.get('x-ratelimit-reset')) || 0));
+      }
+    } catch { }
+    saveStars(c);
+  }
+  starsBusy = false;
+  if (!document.hidden) starTimer = setTimeout(loadStars, Math.max(1000, c.next - Date.now()));
 }
-function paintStars() { render(curTab || 'all'); }
+document.addEventListener('visibilitychange', () => document.hidden ? clearTimeout(starTimer) : loadStars());
+
+function useStars(now) {
+  if (P.every(p => !p.repo || (stars[p.repo] || 0) === (now[p.repo] || 0))) return;
+  for (const p of P) if (p.repo) stars[p.repo] = now[p.repo] || 0;
+  const rows = [...list.querySelectorAll('.row')];
+  if (rows.map(r => r.dataset.id).join() !== ranked(curTab).map(p => p.id).join()) {
+    const had = document.activeElement?.closest?.('.row')?.dataset.id;
+    render(curTab);
+    if (had) list.querySelector(`[data-id="${had}"]`)?.focus({ preventScroll: true });
+  } else rows.forEach((r, i) => { // same order: only the numbers, so nothing moves
+    const n = stars[P.find(p => p.id === r.dataset.id).repo];
+    r.querySelector('.star').textContent = n ? `★ ${n}` : '';
+    r.querySelector('.n').classList.toggle('top', i < 3 && n > 0);
+  });
+  const mark = $('#sheet-star');
+  if (mark) mark.textContent = stars[mark.dataset.repo] ? `★ ${stars[mark.dataset.repo]}` : '';
+}
 
 // Old game links (gobbagoosh.com/#party/X, ?iy=ROOM, #profile...) go to the game, now at /games/.
 (() => {
