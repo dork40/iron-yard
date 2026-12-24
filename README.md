@@ -251,4 +251,6 @@ other art, maps, sounds and music are original.
 
 ## License
 
-No license file has been added yet. The bundled Kenney assets are CC0.
+The code is under the [MIT license](LICENSE). Bundled fonts, models and textures keep their own licenses: see
+[ASSETS.md](ASSETS.md) and the files next to them. The bundled Kenney assets are CC0. In short: free to use, change and fork, without any warranty, and at your own risk.
+See the [disclaimer](DISCLAIMER.md).
