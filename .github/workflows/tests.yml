@@ -17,6 +17,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: npm ci --no-audit --no-fund --prefix server && npm run build --prefix server   # for the online test
       - run: npm test                 # with the Chrome that is on the runner
       - name: Offline play and updates in Firefox
         run: FIREFOX="$(command -v firefox)" node tests/offline.test.mjs

@@ -94,7 +94,7 @@ export class NetIy {
   // clock + interpolation
   private clock = new ClockSync(16); private pingTimer = 0; private lagMean = 0; private lagJit = 0; private lagN = 0; private interpDelay = 120; private lastSt = 0; private drawnVt = 0;
   // prediction / reconciliation
-  private seq = 0; private inputT0 = 0; private hist = new Map<number, [number, number, number]>(); private spawnSeq = 0;
+  private seq = 0; private inputT0 = 0; private hist = new Map<number, [number, number, number]>(); private spawnSeq = 0; private refused = 0; private refusedFrom = 0; private refusedAt = 0;
   private corr = new THREE.Vector3(); private pings = new Map<number, number>(); private sentBotsFor = "";
   private hud?: HTMLElement;
   stats = { snaps: 0, events: 0, kills: [] as string[], lastPhase: "", fixes: 0, hits: 0, corrSum: 0, corrMax: 0, predN: 0, predSum: 0, predMax: 0 };
@@ -265,14 +265,23 @@ export class NetIy {
     if (m.t === "err") { this.error = m.msg; if (!this.active) this.render(); else this.ctx.center(m.msg, 2000); return; }
     if (m.t === "start") {
       this.you = m.you; this.buffers.clear(); this.queue = []; this.active = true; this.buyAnywhere = m.mode === "dm"; this.panel.hidden = true;
-      this.hist.clear(); this.corr.set(0, 0, 0); this.lagN = 0; this.lastSt = 0; this.inputT0 = 0;
+      this.hist.clear(); this.corr.set(0, 0, 0); this.lagN = 0; this.lastSt = 0; this.inputT0 = 0; this.refused = this.refusedAt = 0;
       this.ctx.startOnline({ map: m.map, mode: m.mode, you: m.you, roster: m.roster });
       if (!this.hud) { this.hud = document.createElement("div"); this.hud.className = "iy-net-ping"; this.hud.id = "iy-net-ping"; this.ctx.root.append(this.hud); }
       return;
     }
     if (m.t === "snap") { if (this.active) this.queue.push({ s: m, at: performance.now() }); return; }
-    if (m.t === "fix") { this.reconcile(m.s, m.p); return; }
+    if (m.t === "fix") { this.reconcile(m.s, m.p); this.fallBack(); return; }
     if (m.t === "ended") { if (this.active) { this.active = false; this.ctx.quit(); this.panel.hidden = false; this.render(); } return; }
+  }
+
+  /** The server allows as many inputs as fit in the time since the first one it counts. After a gap of more than a second
+   *  in the connection it counts from one that came late, and refuses all that follow. So when it keeps refusing them,
+   *  hold them back for a second at a time until they fit again. (One wrong step is put right after a round trip.) */
+  private fallBack() {
+    const t = performance.now(); if (t - this.refusedAt > 1500) { this.refused = 0; this.refusedFrom = t; }
+    this.refused++; this.refusedAt = t;
+    if (this.refused >= 4 && t - this.refusedFrom > 1000) { this.inputT0 += 1000; this.refusedAt += 1000; }
   }
 
   /** Server rejected our movement at input `seq` and says we were at p. Re-apply everything we predicted after seq on
@@ -311,8 +320,8 @@ export class NetIy {
     // per step (not per packet arrival) and can't be sped up
     const player = this.ctx.player();
     if (me && player) {
-      if (!this.inputT0) { this.inputT0 = now; this.seq = 0; }
-      const due = Math.floor((now - this.inputT0) / INPUT_MS) + 1;
+      if (!this.inputT0) { this.inputT0 = performance.now(); this.seq = 0; } // not `now`: building the map can take seconds, and this picture was due before it
+      const due = Math.max(0, Math.floor((now - this.inputT0) / INPUT_MS)) + 1;
       if (due > this.seq) {
         this.seq = due; const p = me.body.pos, pos: [number, number, number] = [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)];
         this.hist.set(this.seq, [...pos]); if (this.hist.size > 150) this.hist.delete(this.hist.keys().next().value!);
