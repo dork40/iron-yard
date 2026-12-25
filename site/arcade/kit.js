@@ -14,13 +14,15 @@ const MUSIC_LEVEL = 0.25 * 0.8;
 const musicOn = () => pref.sound && pref.music;
 
 function ensureAudio() {
-  if (A.ctx) { if (A.ctx.state === 'suspended') A.ctx.resume(); return A.ctx; }
+  if (A.ctx) { if (A.ctx.state === 'suspended' && !document.hidden) A.ctx.resume(); return A.ctx; }
   const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
   A.ctx = new C();
   A.master = A.ctx.createGain(); A.master.connect(A.ctx.destination);
   A.music = A.ctx.createGain(); A.music.connect(A.master);
   A.sfx = A.ctx.createGain(); A.sfx.connect(A.master);
   applyPref();
+  // another tab or app in front: silent, and the music goes on where it was when the game is back
+  document.addEventListener('visibilitychange', () => { (document.hidden ? A.ctx.suspend() : A.ctx.resume()).catch(() => { }); });
   return A.ctx;
 }
 function applyPref() {
@@ -47,17 +49,18 @@ async function loadMusic(name) {
 }
 export function musicGain() { return A.music ? A.music.gain.value : 0; }
 
-// tiny synth for effects: everything is shaped noise or oscillators, nothing sampled
+// tiny synth for effects: everything is shaped noise or oscillators, nothing sampled.
+// Online games go on in a hidden tab: their sounds are dropped there, or they would all play at once on coming back.
 export const sfx = {
   tone(f = 440, d = .12, type = 'square', v = .2, slide = 0, delay = 0) {
-    const c = A.ctx; if (!c || !pref.sound) return;
+    const c = A.ctx; if (!c || !pref.sound || document.hidden) return;
     const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f + slide), t + d);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .005); g.gain.exponentialRampToValueAtTime(.0008, t + d);
     o.connect(g); g.connect(A.sfx); o.start(t); o.stop(t + d + .02);
   },
   noise(d = .15, v = .3, f = 1200, q = 1, type = 'bandpass', delay = 0, sweep = 0) {
-    const c = A.ctx; if (!c || !pref.sound) return;
+    const c = A.ctx; if (!c || !pref.sound || document.hidden) return;
     const t = c.currentTime + delay, len = Math.ceil(c.sampleRate * d);
     const b = c.createBuffer(1, len, c.sampleRate), x = b.getChannelData(0);
     for (let i = 0; i < len; i++) x[i] = Math.random() * 2 - 1;

@@ -1,6 +1,6 @@
 // Arcade games (site/arcade/): gamepad following (idle non-standard pad at index 0, like the Steam Deck's raw
-// device, plus a driven standard pad), fresh-press-only input, the music/sound toggles persisting, and no music
-// download while it is switched off.
+// device, plus a driven standard pad), fresh-press-only input, the music/sound toggles persisting, no music
+// download while it is switched off, and silence while another tab is in front.
 // Serves site/ itself; pass a base URL to test a live deploy instead: node tests/arcade.test.mjs https://gobbagoosh.com
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'node:http';
@@ -76,6 +76,31 @@ for (const g of ['stagecoach', 'corral', 'brawl', 'derby']) for (const [off, cod
   await sleep(300);
   ok(plays && await p.evaluate(() => window.__loops) === 1 && asked.length === 1, `${g}: ${off ? `${off} on again` : 'music on'}, it plays, downloaded once (${asked.length} requests)`);
   await c.close();
+}
+// another tab in front: silent, and back again the music goes on where it was, unless it was switched off
+for (const g of ['stagecoach', 'corral', 'brawl', 'derby']) {
+  p = await b.newPage();
+  await p.evaluateOnNewDocument(() => {
+    localStorage.removeItem('gg-arcade-audio'); window.__loops = 0; window.__sounds = 0;
+    const connect = AudioNode.prototype.connect, start = AudioBufferSourceNode.prototype.start, tone = OscillatorNode.prototype.start;
+    AudioNode.prototype.connect = function (to, ...a) { if (to instanceof AudioDestinationNode) window.__audio = this.context; return connect.call(this, to, ...a); };
+    AudioBufferSourceNode.prototype.start = function (...a) { if (this.loop) window.__loops++; else window.__sounds++; return start.apply(this, a); };
+    OscillatorNode.prototype.start = function (...a) { window.__sounds++; return tone.apply(this, a); };
+  });
+  await p.goto(`${base}/arcade/${g}/`, { waitUntil: 'load' }); await sleep(300);
+  await p.mouse.click(640, 590); await p.keyboard.press('Space');
+  await p.waitForFunction(() => window.__loops > 0 && window.__audio.state === 'running', { timeout: 8000 }).catch(() => { });
+  await p.evaluate(() => { window.__kit = performance.getEntriesByType('resource').find(r => r.name.includes('/kit.js')).name; }); // the game's own copy, the built site adds ?v=
+  const audio = () => p.evaluate(async () => ({ hidden: document.hidden, state: __audio.state, at: __audio.currentTime, gain: (await import(__kit)).musicGain() }));
+  const away = await b.newPage(); await away.bringToFront(); await sleep(500);
+  const gone = await audio(); await sleep(700); const later = await audio();
+  ok(gone.hidden && gone.state === 'suspended' && later.at === gone.at, `${g}: silent while another tab is in front (${later.state}, ${(later.at - gone.at).toFixed(1)} s played)`);
+  ok(await p.evaluate(async () => { const { sfx } = await import(__kit), n = __sounds; sfx.tone(); sfx.noise(); return __sounds === n; }), `${g}: no sounds saved up for later`);
+  await p.bringToFront(); await sleep(700); const back = await audio();
+  ok(back.state === 'running' && back.at > later.at && back.gain > .1 && await p.evaluate(() => __loops) === 1, `${g}: back again, the same music goes on`);
+  await p.keyboard.press('KeyM'); await sleep(600); await away.bringToFront(); await sleep(300); await p.bringToFront(); await sleep(500);
+  ok((await audio()).gain < .001, `${g}: music that was switched off stays off`);
+  await away.close(); await p.close();
 }
 // online party games: lobby up, toggles visible, typing a name doesn't trip the M/N toggles, pad moves focus
 for (const g of ['brawl', 'derby']) {
