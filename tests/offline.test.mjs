@@ -1,26 +1,31 @@
 // The installed game after an update (public/sw.js): a returning player gets the new version offline as well, only
 // new files are downloaded, and a tab left open from before the update can still load its own Iron Yard code.
 // Models and textures are stored when a match first needs them; the ones that change under the same name are replaced.
+// The ground textures were PNG once: who has those gets the WebP ones with the update and keeps no PNG.
 // Builds the game three times with different version numbers and serves it here. Usage: node tests/offline.test.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { build } from "vite";
 
-const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", json: "application/json", webmanifest: "application/manifest+json" };
+const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png", webp: "image/webp", jpg: "image/jpeg", json: "application/json", webmanifest: "application/manifest+json" };
 const tmp = await mkdtemp(join(tmpdir(), "hn-offline-"));
 // what a release changes: the content of a file that keeps its name
 const changes = { "2.0.0": { "models/crate.glb": "crate 2", "models/barrel_red.glb": "barrel 2", "textures/gun-wood-albedo.jpg": "wood 2" }, "3.0.0": { "models/crate.glb": "crate 2", "models/barrel_red.glb": "barrel 3", "textures/gun-wood-albedo.jpg": "wood 2" } };
 const release = async version => {
   const outDir = join(tmp, version);
   const stamp = { name: "test-version", transform: (code, id) => id.endsWith("/src/main.ts") ? code.replace(/appVersion = "[^"]+"/, `appVersion = "${version}"`) : undefined,
-    generateBundle: () => Promise.all(Object.entries(changes[version] ?? {}).map(([file, text]) => writeFile(join(outDir, file), text))) };
+    generateBundle: async () => {
+      await Promise.all(Object.entries(changes[version] ?? {}).map(([file, text]) => writeFile(join(outDir, file), text)));
+      if (version === "1.0.0") for (const file of [GROUND, ROUGH]) await rename(join(outDir, `${file}.webp`), join(tmp, file.split("/").pop())); // before there was WebP
+    } };
   await build({ logLevel: "error", plugins: [stamp], build: { outDir, emptyOutDir: true } });
   return outDir;
 };
+const GROUND = "/textures/concrete-floor-albedo", ROUGH = "/textures/concrete-floor-roughness";
 const versions = ["1.0.0", "2.0.0", "3.0.0"], dirs = [];
 for (const v of versions) dirs.push(await release(v));
 
@@ -62,7 +67,7 @@ try {
   const old = await open();
   assert.equal(await shown(old), "1.0.0");
   await until("the first visit stores the game", async () => await settled(old) && await cached(old, await arena(dirs[0])));
-  for (const file of [CRATE, WALL, BOT]) assert.equal(await get(old, file), "original");
+  for (const file of [CRATE, WALL, BOT, `${GROUND}.png`]) assert.equal(await get(old, file), "original");
   // stored without a hash, the way the game did it up to 6.8.0; the browser's own cache has the texture too
   await old.evaluate(async files => { const cache = await caches.open("hn-runtime-v1"); for (const file of files) await cache.add(file); }, [SOLDIER, BARREL]);
   await old.evaluate(file => fetch(file, { cache: "reload" }).then(r => r.arrayBuffer()).then(() => undefined), WOOD);
@@ -87,12 +92,18 @@ try {
   assert.equal(await get(page, WOOD), "wood 2", "and the browser's own copy of a changed texture is not used");
   for (const file of [WALL, BOT, SOLDIER]) assert.equal(await get(page, file), "original");
   for (const file of [WALL, BOT, SOLDIER]) assert(!asked.includes(decodeURI(file)), `${file} has not changed and is not downloaded again`);
+  const type = (page, file) => page.evaluate(f => fetch(f).then(r => r.headers.get("content-type"), () => "nothing"), file);
+  const pictures = () => page.evaluate(async () => (await (await caches.open("hn-runtime-v1")).keys()).map(r => new URL(r.url).pathname).filter(p => p.includes("concrete")));
+  await until("the ground is replaced by the WebP one, nothing is kept twice", async () => (await pictures()).join() === `${GROUND}.webp`);
+  assert(!asked.some(p => p.startsWith(ROUGH)), "a texture the player never needed is not downloaded");
   gone = true;                               // offline, for the service worker too
   await assert.rejects(fetch(url));
   await page.reload({ waitUntil: "load" });
   assert.equal(await shown(page), "2.0.0", "offline it is the new version as well");
   assert(await loads(page, await arena(dirs[1])), "with Iron Yard");
   for (const [file, text] of [[CRATE, "crate 2"], [BARREL, "barrel 2"], [WOOD, "wood 2"], [WALL, "original"], [SOLDIER, "original"], [BOT, "original"]]) assert.equal(await get(page, file), text, `${file} offline`);
+  assert.equal(await type(page, `${GROUND}.webp`), "image/webp", "the new ground offline, before any match with it");
+  assert.equal(await type(old, `${GROUND}.png`), "image/webp", "and a tab from before the update gets a ground too");
   assert(await loads(old, await arena(dirs[0])), "a tab from before the update can still open Iron Yard");
   gone = false;
 

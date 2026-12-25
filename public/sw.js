@@ -13,7 +13,11 @@ async function store(cache, url) {
 
 // Models, textures and characters keep their name when they change, so they are asked for and stored with the
 // hash of their content (?v=...). That also gets past older copies in the browser's own cache and at Cloudflare.
-const current = url => { const { pathname } = new URL(url); return media[pathname] && `${pathname}?v=${media[pathname]}`; };
+// A PNG or JPG that has become a WebP is answered with that, also for tabs from before the update.
+const current = url => {
+  const { pathname } = new URL(url), file = media[pathname] ? pathname : pathname.replace(/\.(png|jpg)$/, ".webp");
+  return media[file] && `${file}?v=${media[file]}`;
+};
 async function hash(response) {
   const sum = await crypto.subtle.digest("SHA-1", await response.arrayBuffer());
   return [...new Uint8Array(sum)].map(byte => byte.toString(16).padStart(2, "0")).join("").slice(0, 10);

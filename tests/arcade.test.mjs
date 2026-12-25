@@ -35,7 +35,7 @@ const press = async (p, i) => { await p.evaluate(i => __btn(i, true), i); await 
 
 let p = await open('stagecoach');
 await press(p, 0); ok(await p.evaluate(() => __stage.state) === 'run', 'stagecoach: A starts the run');
-await p.evaluate(() => __btn(0, true)); await sleep(150); const air = await p.evaluate(() => __stage.S.air); await p.evaluate(() => __btn(0, false));
+await p.evaluate(() => __btn(0, true)); const air = await p.waitForFunction(() => __stage.S.air, { timeout: 5000 }).then(() => true, () => false); await p.evaluate(() => __btn(0, false));
 ok(air, 'stagecoach: A jumps');
 await p.close();
 

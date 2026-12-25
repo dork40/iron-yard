@@ -17,7 +17,10 @@ function offlineFiles(): Plugin {
     writeBundle({ dir }, bundle) {
       const files = Object.keys(bundle).map(name => name === "index.html" ? "/games/index.html" : `/${name}`).sort();
       const sw = join(dir!, "sw.js"), source = readFileSync(sw, "utf8"), blank = '{ version: "dev", files: [], media: {} }';
-      const media = Object.fromEntries((readdirSync(dir!, { recursive: true }) as string[]).map(file => file.replaceAll("\\", "/")).filter(file => isMedia(file) && /\.\w+$/.test(file)).sort()
+      const built = (readdirSync(dir!, { recursive: true }) as string[]).map(file => file.replaceAll("\\", "/"));
+      // A picture that is there as WebP as well is only used as WebP, sw.js replaces the other one.
+      const webp = (file: string) => file.replace(/\.(png|jpg)$/, ".webp"), old = (file: string) => webp(file) !== file && built.includes(webp(file));
+      const media = Object.fromEntries(built.filter(file => isMedia(file) && /\.\w+$/.test(file) && !old(file)).sort()
         .map(file => [encodeURI(`/${file}`), sha(readFileSync(join(dir!, file)))]));
       const version = createHash("sha1").update(files.join()).update(JSON.stringify(media)).update(source).update(readFileSync(join(dir!, "index.html"))).digest("hex").slice(0, 10);
       if (!source.includes(blank)) this.error("public/sw.js has no place for the version");
