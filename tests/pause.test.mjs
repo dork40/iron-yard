@@ -37,8 +37,12 @@ try {
     const gl = document.querySelector("#iy-canvas canvas").getContext("webgl2"); window.lose ??= gl.getExtension("WEBGL_lose_context");
     if (on) lose.restoreContext(); else lose.loseContext();
   }, on);
-  // the seconds of the round that go by while something else is going on
-  const passes = async during => { await drawn(); const before = await seconds(); await during(); await drawn(); return before - await seconds(); };
+  // The seconds of the round that go by during a pause. What was really played in between doesn't count: on a slow
+  // computer the first pictures afterwards take seconds.
+  await page.evaluate(() => { let since; window.pausedFor = 0; const panel = document.querySelector("#iy-pause");
+    new MutationObserver(() => { if (!panel.hidden) since ??= performance.now(); else if (since) { pausedFor += performance.now() - since; since = undefined; } }).observe(panel, { attributeFilter: ["hidden"] }); });
+  const played = () => page.evaluate(() => (performance.now() - pausedFor) / 1000);
+  const passes = async during => { await drawn(); const before = await seconds(), from = await played(); await during(); await drawn(); const to = await played(); return Math.round(before - await seconds() - (to - from)); };
 
   // the menu without a picture
   await drawn(); await picture(false); await sleep(300);
@@ -52,7 +56,7 @@ try {
   if (await paused()) await key("KeyP"); // no mouse to capture here
 
   let lost = await passes(async () => { await key("KeyP"); assert(await paused()); await sleep(9000); await key("KeyP"); });
-  assert(lost <= 6, `the round goes on after a pause of 9 s, ${lost} s of it are gone`);
+  assert(lost <= 3, `the round goes on after a pause of 9 s, ${lost} s of it are gone`);
   assert.equal(await paused(), false);
 
   // everything that is timed still works after the pause
@@ -62,7 +66,7 @@ try {
   await page.waitForFunction(() => __iy.nadeLog.length === 1, { timeout: 20000 });
 
   lost = await passes(async () => { const other = await browser.newPage(); await other.bringToFront(); await sleep(9000); await other.close(); await page.bringToFront(); await sleep(300); assert(await paused(), "paused while another tab was in front"); await key("KeyP"); });
-  assert(lost <= 6, `the round waits for a player who is in another tab, ${lost} s of it are gone`);
+  assert(lost <= 3, `the round waits for a player who is in another tab, ${lost} s of it are gone`);
 
   lost = await passes(async () => {
     await picture(false); await sleep(500);
@@ -75,7 +79,7 @@ try {
     assert(await paused(), "the player says when to go on"); assert.equal(await note("#iy-pause"), "");
     await page.evaluate(() => document.querySelector("#iy-resume").click()); assert.equal(await paused(), false);
   });
-  assert(lost <= 6, `the round waits for the picture, ${lost} s of it are gone`);
+  assert(lost <= 3, `the round waits for the picture, ${lost} s of it are gone`);
 
   // the picture that comes back is the one that went
   await key("KeyP"); await drawn(); const before = await page.screenshot();
