@@ -51,7 +51,8 @@ try {
   await page.evaluate(() => { const on = new MutationObserver(() => { on.disconnect(); const t = performance.now(); while (performance.now() - t < 2000); }); on.observe(document.querySelector("#iy-hud"), { attributeFilter: ["hidden"] }); __iyNet.start(); });
   await page.waitForFunction(() => __iy.state.playing && __iy.state.phase === "live" && __iyNet.net.seq > 60, { timeout: 60000 });
   const refused = () => page.evaluate(() => __iyNet.state.stats.fixes), me = () => page.evaluate(() => __iy.state.me);
-  const unpause = async () => { if (await page.evaluate(() => !document.querySelector("#iy-pause").hidden)) await page.click("#iy-resume"); };
+  // RESUME captures the mouse, which can fail right after it was released: then the match pauses again
+  const unpause = async () => { for (let quiet = 0; quiet < 5; await sleep(100)) if (await page.evaluate(() => !document.querySelector("#iy-pause").hidden)) { quiet = 0; await page.click("#iy-resume"); } else quiet++; };
   assert(await refused() <= 1, `the server takes the player's position from the start on, but it was refused ${await refused()} times`);
 
   const walk = async when => {
