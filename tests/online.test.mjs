@@ -45,10 +45,11 @@ try {
   await page.waitForSelector("#home-iron-yard"); await page.evaluate(() => document.querySelector("#home-iron-yard").click());
   await page.waitForSelector("#iy-play", { timeout: 20000 });
   await page.evaluate(() => __iyNet.open()); await page.waitForFunction(() => __iyNet.state.status === "online", { timeout: 20000 });
-  await page.evaluate(() => __iyNet.create("bomb", 2, "sandstone")); await page.waitForFunction(() => __iyNet.state.room, { timeout: 10000 });
+  await page.evaluate(() => __iyNet.create("dm", 5, "sandstone")); await page.waitForFunction(() => __iyNet.state.room, { timeout: 10000 });
+  await page.evaluate(() => __iyNet.bots({ counts: { attack: 0, defend: 0 } })); await page.waitForFunction(() => !__iyNet.state.room.cfg.fill && !__iyNet.state.room.bots.length, { timeout: 10000 }); // nobody shoots at him
   // a computer that needs two seconds for the first picture of the match
   await page.evaluate(() => { const on = new MutationObserver(() => { on.disconnect(); const t = performance.now(); while (performance.now() - t < 2000); }); on.observe(document.querySelector("#iy-hud"), { attributeFilter: ["hidden"] }); __iyNet.start(); });
-  await page.waitForFunction(() => __iy.state.playing && __iy.state.phase === "live", { timeout: 60000 });
+  await page.waitForFunction(() => __iy.state.playing && __iy.state.phase === "live" && __iyNet.net.seq > 60, { timeout: 60000 });
   const refused = () => page.evaluate(() => __iyNet.state.stats.fixes), me = () => page.evaluate(() => __iy.state.me);
   const unpause = async () => { if (await page.evaluate(() => !document.querySelector("#iy-pause").hidden)) await page.click("#iy-resume"); };
   assert(await refused() <= 1, `the server takes the player's position from the start on, but it was refused ${await refused()} times`);
