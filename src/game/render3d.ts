@@ -1,6 +1,8 @@
 // First-person viewmodel, third-person characters, and combat effects.
 import * as THREE from "three";
-import { instance, loadModel } from "./world";
+import { plainGun, plainSoldier } from "./plain";
+import { MOVE } from "./player";
+import { instance } from "./world";
 import type { Actor } from "./combat";
 import { weapons, type WeaponId } from "./weapons";
 import { applySkin } from "./skins";
@@ -8,7 +10,7 @@ import { applySkin } from "./skins";
 // ── viewmodel ─────────────────────────────────────────────────────────────────────────────────
 // The gun renders in its own scene/camera after the world (depth cleared) so it never clips into walls.
 type VM = { root: THREE.Group; model: THREE.Object3D; slide?: THREE.Object3D; slideRest?: THREE.Vector3; mag?: THREE.Object3D; magRest?: THREE.Vector3;
-  muzzle?: THREE.Object3D; sight?: THREE.Object3D; id: WeaponId };
+  muzzle?: THREE.Object3D; sight?: THREE.Object3D; id: WeaponId; standIn?: boolean };
 
 const HIP = new THREE.Vector3(.15, -.17, -.46);   // where the grip sits relative to the eye
 export class ViewModel {
@@ -28,18 +30,19 @@ export class ViewModel {
   }
   async equip(id: WeaponId, now: number) {
     this.drawFrom = now;
-    if (this.current?.id === id) return;
+    if (this.current?.id === id && !this.current.standIn) return;
     this.loading = id;
     let vm = this.cache.get(id);
     if (!vm) {
       const name = weapons[id].model;
-      const { scene } = await instance(name).catch(() => instance("pistol"));
+      let standIn = false;
+      const { scene } = await instance(name).catch(() => { standIn = true; return instance("pistol"); }).catch(() => ({ scene: plainGun() }));
       scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.castShadow = false; } });
       const root = new THREE.Group(); root.add(scene);
       const f = (n: string) => scene.getObjectByName(n) ?? undefined;
-      vm = { root, model: scene, id, slide: f("slide"), mag: f("mag"), muzzle: f("muzzle"), sight: f("sight") };
+      vm = { root, model: scene, id, slide: f("slide"), mag: f("mag"), muzzle: f("muzzle"), sight: f("sight"), standIn };
       vm.slideRest = vm.slide?.position.clone(); vm.magRest = vm.mag?.position.clone();
-      this.cache.set(id, vm);
+      if (!standIn) this.cache.set(id, vm); // the real one next time, if it can be loaded
     }
     if (this.loading !== id) return;
     if (this.current) this.scene.remove(this.current.root);
@@ -89,7 +92,7 @@ function flashTexture() {
 }
 
 // ── third-person characters ──────────────────────────────────────────────────────────────────
-type Puppet = { tag?: THREE.Sprite; root: THREE.Group; mixer?: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current?: string; gun?: THREE.Object3D; gunId?: WeaponId; dead: boolean; fallback: boolean };
+type Puppet = { tag?: THREE.Sprite; root: THREE.Group; mixer?: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current?: string; gun?: THREE.Object3D; gunId?: WeaponId; dead: boolean; fallback: boolean; plain?: THREE.Group; ready?: boolean };
 // CS2-style team read: attackers in sand/khaki with an orange band, defenders in strong navy blue
 const TEAM_COLORS = { attack: ["#b8863f", "#5b4a30"], defend: ["#2f62c4", "#1c2b48"] } as const;
 const TAG_COLOR = { attack: "#f0a030", defend: "#5aa2ff" } as const;
@@ -104,17 +107,16 @@ function tagSprite(name: string, team: "attack" | "defend") {
 }
 
 export class Characters {
-  private puppets = new Map<number, Puppet>(); private soldierOk = true;
+  private puppets = new Map<number, Puppet>();
   /** killcam/replay hides the live puppets and draws ghosts instead */
   hidden = false;
-  constructor(private readonly scene: THREE.Scene) { loadModel("soldier").catch(() => { this.soldierOk = false; }); }
+  constructor(private readonly scene: THREE.Scene) {}
   private async make(a: Actor) {
     const root = new THREE.Group(); this.scene.add(root);
     const p: Puppet = { root, actions: {}, dead: false, fallback: false };
     p.tag = tagSprite(a.name, a.team); p.tag.visible = false; root.add(p.tag);
     this.puppets.set(a.id, p);
     try {
-      if (!this.soldierOk) throw new Error("no soldier");
       const { scene, animations } = await instance("soldier");
       scene.traverse(o => {
         const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = true; m.frustumCulled = false;
@@ -125,13 +127,14 @@ export class Characters {
       for (const clip of animations) p.actions[clip.name] = p.mixer.clipAction(clip);
       if (p.actions.death) { p.actions.death.setLoop(THREE.LoopOnce, 1); p.actions.death.clampWhenFinished = true; }
     } catch {
-      const { scene, animations } = await instance("../characters/Models/GLB%20format/character-" + (a.team === "attack" ? "a" : "k")).catch(() => ({ scene: new THREE.Group(), animations: [] as THREE.AnimationClip[] }));
+      const { scene, animations } = await instance("../characters/Models/GLB%20format/character-" + (a.team === "attack" ? "a" : "k")).catch(() => ({ scene: undefined, animations: [] }));
+      if (!scene) { p.plain = plainSoldier(TEAM_COLORS[a.team][0], TEAM_COLORS[a.team][1]); root.add(p.plain); p.ready = true; return p; }
       scene.scale.setScalar(.55); root.add(scene); p.fallback = true; p.mixer = new THREE.AnimationMixer(scene);
       const map: Record<string, string> = { idle: "holding-both", walk: "walk", run: "sprint", death: "die", shoot: "holding-both-shoot" };
       for (const [ours, theirs] of Object.entries(map)) { const c = animations.find(x => x.name === theirs); if (c) p.actions[ours] = p.mixer.clipAction(c); }
       if (p.actions.death) { p.actions.death.setLoop(THREE.LoopOnce, 1); p.actions.death.clampWhenFinished = true; }
     }
-    return p;
+    p.ready = true; return p;
   }
   private play(p: Puppet, name: string, fade = .18) {
     if (p.current === name) return; const next = p.actions[name] ?? p.actions.idle; if (!next) return;
@@ -141,7 +144,8 @@ export class Characters {
   async attachGun(p: Puppet, id: WeaponId, skinned = false) {
     if (p.gunId === id) return; p.gunId = id;
     p.gun?.removeFromParent();
-    const { scene } = await instance(weapons[id].model).catch(() => ({ scene: new THREE.Group() }));
+    const { scene } = await instance(weapons[id].model).catch(() => ({ scene: plainGun() }));
+    if (p.gunId !== id) return; // switched again while it was loading
     scene.getObjectByName("arms")?.removeFromParent();
     const socket = p.root.getObjectByName("weapon_socket") ?? p.root.getObjectByName("hand.R") ?? p.root.getObjectByName("arm-right");
     scene.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });
@@ -165,8 +169,9 @@ export class Characters {
         const sp = a.body.speed2d();
         this.play(p, a.body.crouch > .5 ? (p.actions.crouch_idle ? "crouch_idle" : "idle") : sp > 3.8 ? "run" : sp > .6 ? "walk" : "idle");
         const gun = a.slot === "primary" && a.primary ? a.primary : a.slot === "melee" ? "knife" : a.secondary;
-        void this.attachGun(p, gun, !a.isBot);
+        if (p.ready) void this.attachGun(p, gun, !a.isBot); // before that there is no hand to put it in
       }
+      if (p.plain) { p.plain.rotation.x = a.alive ? 0 : -Math.PI / 2; p.plain.position.y = a.alive ? 0 : .15; p.plain.scale.y = a.alive ? a.body.height / MOVE.height : 1; } // no animations: down or crouched
       p.mixer?.update(dt);
     }
     void now;

@@ -3,12 +3,13 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { maps, solidBoxes, type ArenaMapId, type Block, type Box, type MapData, type PropId } from "./map-data";
+import { plainProp } from "./plain";
 
 const loader = new GLTFLoader();
 const cache = new Map<string, Promise<GLTF>>();
 export function loadModel(name: string) {
   let p = cache.get(name);
-  if (!p) { p = loader.loadAsync(`/models/${name}.glb`); cache.set(name, p); }
+  if (!p) { p = loader.loadAsync(`/models/${name}.glb`); cache.set(name, p); p.catch(() => cache.delete(name)); } // offline: ask again next time
   return p;
 }
 /** A fresh copy of a model's scene (skinned meshes get their own skeleton). */
@@ -19,8 +20,8 @@ export async function instance(name: string) {
 export function preload(names: string[]) { return Promise.allSettled(names.map(loadModel)); }
 
 const tex = new THREE.TextureLoader();
-function tiled(path: string, repeat: number, color = false) {
-  const t = tex.load(path); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+function tiled(path: string, repeat: number, color: boolean, failed: () => void) {
+  const t = tex.load(path, undefined, undefined, failed); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
   t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
@@ -151,10 +152,11 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
   group.add(sky(data), skyline(data, rnd));
 
   // ground: concrete slab (or packed sand) inside, darker dirt beyond the walls
-  const concrete = data.ground === "sand"
+  const plain = (map: "map" | "roughnessMap") => () => { concrete[map] = null; concrete.needsUpdate = true; }; // a texture that is missing is drawn black
+  const concrete: THREE.MeshStandardMaterial = data.ground === "sand"
     ? new THREE.MeshStandardMaterial({ map: (() => { const t = wallTexture("sandfloor").clone(); t.repeat.set(w / 6, d / 6); t.needsUpdate = true; return t; })(), roughness: 1 })
     : new THREE.MeshStandardMaterial({
-      map: tiled("/textures/concrete-floor-albedo.png", w / 6, true), roughnessMap: tiled("/textures/concrete-floor-roughness.png", w / 6),
+      map: tiled("/textures/concrete-floor-albedo.png", w / 6, true, plain("map")), roughnessMap: tiled("/textures/concrete-floor-roughness.png", w / 6, false, plain("roughnessMap")),
       color: new THREE.Color(data.ground === "asphalt" ? "#77736e" : "#bdb4a6"), roughness: .95, metalness: 0,
     });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), concrete); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
@@ -209,10 +211,10 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
   data.props.forEach(o => byModel.set(o.p, [...(byModel.get(o.p) ?? []), o]));
   let lamps = 0;
   const ready = Promise.all([...byModel.entries()].map(async ([name, list]) => {
-    const gltf = await loadModel(name);
+    const model = await loadModel(name).then(gltf => gltf.scene, () => plainProp(name));
     // one InstancedMesh per sub-mesh: every container in the map is a single draw call per material
-    const meshes: THREE.Mesh[] = []; gltf.scene.updateMatrixWorld(true);
-    gltf.scene.traverse(o => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    const meshes: THREE.Mesh[] = []; model.updateMatrixWorld(true);
+    model.traverse(o => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     for (const m of meshes) {
       const inst = new THREE.InstancedMesh(m.geometry, m.material, list.length);
       inst.castShadow = quality !== "low"; inst.receiveShadow = true;
