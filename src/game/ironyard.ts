@@ -560,10 +560,12 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (e.code === "Enter" && ended) quit();
   };
   const onKeyUp = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") closePanel("iy-board"); };
-  const onLockChange = () => { if (document.pointerLockElement !== renderer.domElement && playing && !paused && !ended && !touchDevice && root.querySelector(".iy-panel:not([hidden])") === null) setPaused(true); };
+  const onLockChange = () => { if (document.pointerLockElement !== renderer.domElement && playing && !paused && !ended && !touchDevice && root.querySelector(".iy-panel:not([hidden], #iy-board)") === null) setPaused(true); };
+  // another tab or window is in front: a key or mouse button let go over there is never reported here
+  const onBlur = () => { keys.clear(); fireHeld = false; if (!touchDevice) adsHeld = false; if (playing) closePanel("iy-board"); };
   const onContext = (e: Event) => e.preventDefault();
   document.addEventListener("mousemove", onMouseMove); document.addEventListener("mousedown", onMouseDown); document.addEventListener("mouseup", onMouseUp);
-  document.addEventListener("keydown", onKeyDown); document.addEventListener("keyup", onKeyUp); document.addEventListener("pointerlockchange", onLockChange);
+  document.addEventListener("keydown", onKeyDown); document.addEventListener("keyup", onKeyUp); document.addEventListener("pointerlockchange", onLockChange); window.addEventListener("blur", onBlur);
   renderer.domElement.addEventListener("wheel", onWheel, { passive: true }); root.addEventListener("contextmenu", onContext);
 
   // touch: left half = floating stick, right half = look, buttons on the right
@@ -1059,7 +1061,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   stop = () => {
     window.removeEventListener("iy:ranked-result", onRanked); cancelAnimationFrame(raf); ro.disconnect(); modes.dispose(); delete document.body.dataset.iyActive;
     document.removeEventListener("mousemove", onMouseMove); document.removeEventListener("mousedown", onMouseDown); document.removeEventListener("mouseup", onMouseUp);
-    document.removeEventListener("keydown", onKeyDown); document.removeEventListener("keyup", onKeyUp); document.removeEventListener("pointerlockchange", onLockChange);
+    document.removeEventListener("keydown", onKeyDown); document.removeEventListener("keyup", onKeyUp); document.removeEventListener("pointerlockchange", onLockChange); window.removeEventListener("blur", onBlur);
     document.removeEventListener("visibilitychange", onHide); renderer.domElement.removeEventListener("webglcontextlost", onPicture); renderer.domElement.removeEventListener("webglcontextrestored", onPicture);
     document.exitPointerLock?.(); world?.dispose(); renderer.dispose();
   };
