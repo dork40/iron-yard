@@ -1,5 +1,6 @@
 // Iron Yard online, against the real game server on this computer: the server takes the player's movement from the
-// first step on, also when the match was slow to start, and again after a gap in the connection.
+// first step on, also when the match was slow to start, and again after a gap in the connection. Keys that were held while
+// switching to another tab are let go.
 // Usage: npm ci --prefix server && npm run build --prefix server && node tests/online.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -67,6 +68,24 @@ try {
   held = []; await sleep(2000); const waiting = held; held = undefined; for (const go of waiting) go();
   for (let n = -1, i = 0; n !== await refused() && i < 8; i++) { n = await refused(); await sleep(3000); } // it takes a few seconds
   await walk("after two seconds without a connection");
+
+  // hold keys, let go of them in another tab, come back
+  const elsewhere = async keys => {
+    for (const key of keys) await page.keyboard.down(key); await sleep(300);
+    const other = await browser.newPage(); await other.bringToFront(); await sleep(500); await page.bringToFront(); await other.close(); await sleep(500);
+  };
+  const stands = async when => {
+    await unpause(); const { pos: [x, , z] } = await me(); await sleep(1500); const { pos: [a, , b], alive } = await me(); assert(alive);
+    assert(Math.hypot(a - x, b - z) < .1, `${when}: nobody holds a key any more, but the player walks on`);
+  };
+  const shown = id => page.evaluate(id => !document.querySelector(id).hidden, id);
+  await unpause(); await page.keyboard.press("KeyB"); assert(await shown("#iy-buy"), "the buy menu is open");
+  await elsewhere(["KeyD"]); await stands("buy menu"); for (const key of ["KeyD", "KeyB"]) await page.keyboard.up(key);
+  if (await shown("#iy-buy")) await page.keyboard.press("KeyB");
+  await unpause(); await page.keyboard.down("Tab"); assert(await shown("#iy-board"), "the scoreboard is open"); await page.keyboard.up("Tab");
+  await elsewhere(["KeyD", "Tab"]); assert(!await shown("#iy-board"), "the scoreboard closes with its key"); await stands("scoreboard"); for (const key of ["KeyD", "Tab"]) await page.keyboard.up(key);
+  if (!await shown("#iy-pause")) await page.keyboard.press("KeyP");
+  await elsewhere(["KeyD"]); await stands("pause menu"); await page.keyboard.up("KeyD");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close(); game.kill(); line.close(); server.close();
