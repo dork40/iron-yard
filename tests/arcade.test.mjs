@@ -90,11 +90,12 @@ for (const g of ['stagecoach', 'corral', 'brawl', 'derby']) {
   await p.goto(`${base}/arcade/${g}/`, { waitUntil: 'load' }); await sleep(300);
   await p.mouse.click(640, 590); await p.keyboard.press('Space');
   await p.waitForFunction(() => window.__loops > 0 && window.__audio.state === 'running', { timeout: 8000 }).catch(() => { });
-  const audio = () => p.evaluate(async () => ({ hidden: document.hidden, state: __audio.state, at: __audio.currentTime, gain: (await import('/arcade/kit.js')).musicGain() }));
+  await p.evaluate(() => { window.__kit = performance.getEntriesByType('resource').find(r => r.name.includes('/kit.js')).name; }); // the game's own copy, the built site adds ?v=
+  const audio = () => p.evaluate(async () => ({ hidden: document.hidden, state: __audio.state, at: __audio.currentTime, gain: (await import(__kit)).musicGain() }));
   const away = await b.newPage(); await away.bringToFront(); await sleep(500);
   const gone = await audio(); await sleep(700); const later = await audio();
   ok(gone.hidden && gone.state === 'suspended' && later.at === gone.at, `${g}: silent while another tab is in front (${later.state}, ${(later.at - gone.at).toFixed(1)} s played)`);
-  ok(await p.evaluate(async () => { const { sfx } = await import('/arcade/kit.js'), n = __sounds; sfx.tone(); sfx.noise(); return __sounds === n; }), `${g}: no sounds saved up for later`);
+  ok(await p.evaluate(async () => { const { sfx } = await import(__kit), n = __sounds; sfx.tone(); sfx.noise(); return __sounds === n; }), `${g}: no sounds saved up for later`);
   await p.bringToFront(); await sleep(700); const back = await audio();
   ok(back.state === 'running' && back.at > later.at && back.gain > .1 && await p.evaluate(() => __loops) === 1, `${g}: back again, the same music goes on`);
   await p.keyboard.press('KeyM'); await sleep(600); await away.bringToFront(); await sleep(300); await p.bringToFront(); await sleep(500);
