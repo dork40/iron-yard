@@ -11,6 +11,7 @@ import type { NavGrid } from "./nav";
 import type { Pad, PadState } from "./pad";
 import type { FpsPlayer } from "./player";
 import type { Characters, ViewModel } from "./render3d";
+import { clock } from "./clock";
 import { KillCam } from "./killcam";
 import * as clips from "../services/clips";
 import { earnFromMatch, renderInventory, skinState } from "./skins";
@@ -92,7 +93,7 @@ export function createModes(ctx: ModeCtx) {
   function clipReplay() {
     const a = kc.active, canvas = root.querySelector<HTMLCanvasElement>(".iy-canvas canvas");
     if (!a || clipping || !canvas || !clips.clipsSupported() || clips.isRecording()) { if (!clips.clipsSupported()) ctx.center("CLIPS AREN'T SUPPORTED IN THIS BROWSER", 1600); return; }
-    a.started = performance.now(); // replay from the beginning
+    a.started = clock.now(); // replay from the beginning
     if (!clips.start(canvas, 30)) return;
     clipping = true; kcEl.dataset.rec = "1"; const btn = kcEl.querySelector<HTMLElement>("#iy-kc-clip")!; btn.textContent = "● RECORDING";
     const prev = a.onEnd; a.onEnd = () => { prev?.(); clipping = false; delete kcEl.dataset.rec; btn.textContent = "● CLIP IT"; void clips.stop(); ctx.center("CLIP SAVED · DOWNLOAD OR SHARE IT FROM THE CLIP DOCK", 2600); };
@@ -177,7 +178,7 @@ export function createModes(ctx: ModeCtx) {
     const me = ctx.me(), m = ctx.match();
     const roundsWon = active === "bomb" ? m.score[me.team] : 0, roundsLost = active === "bomb" ? m.score[me.team === "attack" ? "defend" : "attack"] : 0;
     const score = active === "bomb" ? me.kills * 2 + me.assists + roundsWon * 3 : active === "armsrace" ? (level.get(me.id) ?? 0) + 1 : me.kills;
-    const detail = { mode: active, map: ctx.world().data.id, won, kills: me.kills, deaths: me.deaths, assists: me.assists, headshots, score, roundsWon, roundsLost, durationMs: Math.round(performance.now() - startedAt), ranked: active === "bomb" && ranked, ...extra };
+    const detail = { mode: active, map: ctx.world().data.id, won, kills: me.kills, deaths: me.deaths, assists: me.assists, headshots, score, roundsWon, roundsLost, durationMs: Math.round(clock.now() - startedAt), ranked: active === "bomb" && ranked, ...extra };
     (window as unknown as { __iyLastMatch?: unknown }).__iyLastMatch = detail;
     window.dispatchEvent(new CustomEvent("iy:match-end", { detail }));
     return detail;
@@ -226,7 +227,7 @@ export function createModes(ctx: ModeCtx) {
     if (e.code === "KeyV" && !kc.active && root.querySelector(".iy-replay-btn") && !$("iy-banner").hidden) startReplay();
   };
   document.addEventListener("keydown", onKey, true);
-  function startReplay() { if (kc.startReplay(performance.now(), 8000)) { $("iy-banner").hidden = true; ctx.chars.hidden = true; } }
+  function startReplay() { if (kc.startReplay(clock.now(), 8000)) { $("iy-banner").hidden = true; ctx.chars.hidden = true; } }
 
   // ── gamepad menu navigation (any visible panel / the main menu) ──
   const focusIdx = new WeakMap<HTMLElement, number>();
@@ -363,7 +364,7 @@ export function createModes(ctx: ModeCtx) {
       // killcam when you die to someone else
       if (victim === me && killer !== me && !finished && active !== "duel") {
         const len = ffa() ? DM.respawn - 250 : 4000;
-        setTimeout(() => { if (!me.alive && ctx.playing() && kc.startKillcam(performance.now(), killer, victim, len)) { ctx.chars.hidden = true; kcEl.querySelector("#iy-kc-name")!.textContent = `${killer.name} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`; } }, 350);
+        setTimeout(() => { if (!me.alive && ctx.playing() && kc.startKillcam(clock.now(), killer, victim, len)) { ctx.chars.hidden = true; kcEl.querySelector("#iy-kc-name")!.textContent = `${killer.name} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`; } }, 350);
       }
     },
     /** [modes] round-end banner: add the replay button */
@@ -392,7 +393,7 @@ export function createModes(ctx: ModeCtx) {
       const me = ctx.me(), els = (id: string) => $(id);
       if (active === "trainer") { trainer.hud(now); els("iy-phase").textContent = "AIM TRAINER"; return; }
       if (active === "bhop") { els("iy-s-a").textContent = String(hop.falls); els("iy-s-d").textContent = hop.best ? (hop.best / 1000).toFixed(1) : "–";
-        els("iy-phase").textContent = `BHOP · CHECKPOINT ${HOP_PADS.slice(0, hop.check + 1).filter(p => p.check).length - 1}/${HOP_PADS.filter(p => p.check).length - 1}`; els("iy-time").textContent = hop.startAt ? ((performance.now() - hop.startAt) / 1000).toFixed(1) : "0.0"; return; }
+        els("iy-phase").textContent = `BHOP · CHECKPOINT ${HOP_PADS.slice(0, hop.check + 1).filter(p => p.check).length - 1}/${HOP_PADS.filter(p => p.check).length - 1}`; els("iy-time").textContent = hop.startAt ? ((clock.now() - hop.startAt) / 1000).toFixed(1) : "0.0"; return; }
       if (active === "duel") { const op = ctx.actors().find(a => a !== me); els("iy-s-a").textContent = String(duel.score.get(me.id) ?? 0); els("iy-s-d").textContent = String(op ? duel.score.get(op.id) ?? 0 : 0);
         els("iy-phase").textContent = `AIM DUEL · TO ${DUEL.toWin} · ${DUEL_LOADOUTS[Math.floor(Math.max(0, duel.round - 1) / DUEL.perLoadout) % DUEL_LOADOUTS.length].name.toUpperCase()}`; els("iy-time").textContent = `R${duel.round}`; return; }
       const rk = ranking(), lead = rk[0];
@@ -414,7 +415,7 @@ export function createModes(ctx: ModeCtx) {
         setMode: (m: GameMode, o: Partial<ModeOpts> = {}) => { mo = { ...loadModeOpts(), ...o, mode: m }; saveModeOpts(mo); syncMenu(); },
         get modeState() { return { mode: active, finished, killcam: kc.active?.kind ?? null, buffered: kc.buffered, levels: [...level.entries()], trainer: trainer.state, last: (window as unknown as { __iyLastMatch?: unknown }).__iyLastMatch ?? null }; },
         aimAtTarget: () => trainer.aimAtTarget(),
-        finishNow: () => { if (active === "trainer") trainer.finish(performance.now()); else if (ffa()) finishFfa(ranking()[0]); },
+        finishNow: () => { if (active === "trainer") trainer.finish(clock.now()); else if (ffa()) finishFfa(ranking()[0]); },
         setLevel: (n: number) => { level.set(ctx.me().id, n); loadout(ctx.me()); },
         killMe: () => { const me = ctx.me(), k = ctx.actors().find(a => a !== me && a.alive && isEnemy(a, me)); if (!k) return false; me.health = 0; me.alive = false; me.deaths++; ctx.kill(k, me, k.weapon.spec.id, true); return true; },
         hop: () => ({ ...hop, pads: HOP_PADS.length }), hopTo: (i: number) => hopTo(i),
