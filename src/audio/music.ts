@@ -4,7 +4,7 @@
 import { ambienceGain, audioSettings, musicGain } from "./mixer";
 
 export type MusicState = "title" | "menu" | "duel" | "bottles" | "result" | "silent";
-type Layer = { state: MusicState; music: GainNode; amb: GainNode; next: number; step: number; sources: (AudioScheduledSourceNode)[]; tick: (layer: Layer, until: number) => void; dead?: boolean };
+type Layer = { waiting?: () => void; state: MusicState; music: GainNode; amb: GainNode; next: number; step: number; sources: (AudioScheduledSourceNode)[]; tick: (layer: Layer, until: number) => void; dead?: boolean };
 
 let ctx: AudioContext | undefined;
 let musicBus: GainNode | undefined, ambBus: GainNode | undefined;
@@ -38,6 +38,7 @@ export function startAudio() {
 function applyVolumes() {
   if (!ctx || !musicBus || !ambBus) return;
   const t = ctx.currentTime;
+  if (musicGain() > 0) { preloadMusic(); const start = current?.waiting; if (current) current.waiting = undefined; start?.(); } // switched on just now
   musicBus.gain.setTargetAtTime(musicGain() * .9, t, .08); ambBus.gain.setTargetAtTime(ambienceGain() * .9, t, .08);
   void audioSettings;
 }
@@ -101,6 +102,8 @@ function loadTrack(name: Track) {
   return p;
 }
 function playBuffer(layer: Layer, name: Track, loop: boolean, vol = 1) {
+  // Music that is off isn't downloaded. A loop starts when it is switched on, a jingle is over by then.
+  if (musicGain() <= 0) { if (loop) layer.waiting = () => playBuffer(layer, name, loop, vol); return; }
   void loadTrack(name).then(buffer => {
     if (!buffer || layer.dead || !ctx) return;
     const s = ctx.createBufferSource(); s.buffer = buffer; s.loop = loop;
@@ -140,5 +143,5 @@ export function sting(kind: "victory" | "defeat") {
   if (current) playBuffer(current, kind, false, 1.4);
 }
 /** Warm the cache so the first crossfade is instant. */
-export function preloadMusic() { if (ctx) (["title", "menu", "duel", "victory", "defeat"] as Track[]).forEach(t => void loadTrack(t)); }
+export function preloadMusic() { if (ctx && musicGain() > 0) (["title", "menu", "duel", "victory", "defeat"] as Track[]).forEach(t => void loadTrack(t)); }
 export function stopMusicTimer() { window.clearInterval(timer); }
