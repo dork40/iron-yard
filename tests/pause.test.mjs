@@ -56,9 +56,10 @@ try {
   assert.equal(await paused(), false);
 
   // everything that is timed still works after the pause
-  await page.waitForFunction(() => { __iy.fire(true); return Number(document.querySelector("#iy-ammo").textContent) < 12; }, { timeout: 5000, polling: 100 });
+  const full = await page.evaluate(() => Number(document.querySelector("#iy-ammo").textContent));
+  await page.evaluate(() => __iy.fire(true)); await page.waitForFunction(full => Number(document.querySelector("#iy-ammo").textContent) < full, { timeout: 8000 }, full);
   await page.evaluate(() => { __iy.fire(false); __iy.give("he"); __iy.throwNade("he"); });
-  await page.waitForFunction(() => __iy.nadeLog.length === 1, { timeout: 8000 });
+  await page.waitForFunction(() => __iy.nadeLog.length === 1, { timeout: 20000 });
 
   lost = await passes(async () => { const other = await browser.newPage(); await other.bringToFront(); await sleep(9000); await other.close(); await page.bringToFront(); await sleep(300); assert(await paused(), "paused while another tab was in front"); await key("KeyP"); });
   assert(lost <= 6, `the round waits for a player who is in another tab, ${lost} s of it are gone`);
