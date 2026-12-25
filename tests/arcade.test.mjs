@@ -29,7 +29,9 @@ const mock = () => {
 let fails = 0;
 const ok = (c, m) => { console.log(c ? 'PASS' : 'FAIL', m); if (!c) fails++; };
 async function open(g) { const p = await b.newPage(); await p.setViewport({ width: 1280, height: 720 }); await p.evaluateOnNewDocument(mock); await p.goto(`${base}/arcade/${g}/`, { waitUntil: 'load' }); await sleep(800); return p; }
-const press = async (p, i) => { await p.evaluate(i => __btn(i, true), i); await sleep(700); await p.evaluate(i => __btn(i, false), i); await sleep(300); };
+// pads are read once per picture, and a slow computer without a graphics card can need longer than the wait for one
+const drawn = p => p.evaluate(() => new Promise(ok => { let n = 3; const next = () => n-- ? requestAnimationFrame(next) : ok(); next(); }));
+const press = async (p, i) => { await p.evaluate(i => __btn(i, true), i); await sleep(700); await drawn(p); await p.evaluate(i => __btn(i, false), i); await sleep(300); await drawn(p); };
 
 let p = await open('stagecoach');
 await press(p, 0); ok(await p.evaluate(() => __stage.state) === 'run', 'stagecoach: A starts the run');
