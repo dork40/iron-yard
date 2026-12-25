@@ -1,19 +1,23 @@
 // The installed game after an update (public/sw.js): a returning player gets the new version offline as well, only
 // new files are downloaded, and a tab left open from before the update can still load its own Iron Yard code.
+// Models and textures are stored when a match first needs them; the ones that change under the same name are replaced.
 // Builds the game three times with different version numbers and serves it here. Usage: node tests/offline.test.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { build } from "vite";
 
-const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png", json: "application/json", webmanifest: "application/manifest+json" };
+const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", json: "application/json", webmanifest: "application/manifest+json" };
 const tmp = await mkdtemp(join(tmpdir(), "hn-offline-"));
+// what a release changes: the content of a file that keeps its name
+const changes = { "2.0.0": { "models/crate.glb": "crate 2", "models/barrel_red.glb": "barrel 2", "textures/gun-wood-albedo.jpg": "wood 2" }, "3.0.0": { "models/crate.glb": "crate 2", "models/barrel_red.glb": "barrel 3", "textures/gun-wood-albedo.jpg": "wood 2" } };
 const release = async version => {
   const outDir = join(tmp, version);
-  const stamp = { name: "test-version", transform: (code, id) => id.endsWith("/src/main.ts") ? code.replace(/appVersion = "[^"]+"/, `appVersion = "${version}"`) : undefined };
+  const stamp = { name: "test-version", transform: (code, id) => id.endsWith("/src/main.ts") ? code.replace(/appVersion = "[^"]+"/, `appVersion = "${version}"`) : undefined,
+    generateBundle: () => Promise.all(Object.entries(changes[version] ?? {}).map(([file, text]) => writeFile(join(outDir, file), text))) };
   await build({ logLevel: "error", plugins: [stamp], build: { outDir, emptyOutDir: true } });
   return outDir;
 };
@@ -23,12 +27,12 @@ for (const v of versions) dirs.push(await release(v));
 let live = dirs[0], gone = false, broken = "", asked = [];
 const server = createServer(async (q, r) => {
   if (gone) return q.socket.destroy();
-  const path = q.url.split("?")[0].replace(/^\/games\/(index\.html)?$/, "/index.html"); // where tools/place-site.mjs puts it
+  const path = decodeURI(q.url.split("?")[0]).replace(/^\/games\/(index\.html)?$/, "/index.html"); // where tools/place-site.mjs puts it
   asked.push(path);
   try {
     if (broken && path.includes(broken)) throw new Error("broken");
     const data = await readFile(join(live, path));
-    r.writeHead(200, { "content-type": TYPES[path.split(".").pop()] ?? "application/octet-stream", "cache-control": "no-cache" }).end(data);
+    r.writeHead(200, { "content-type": TYPES[path.split(".").pop()] ?? "application/octet-stream", "cache-control": /^\/(models|textures|characters)\//.test(path) ? "public, max-age=604800" : "no-cache" }).end(data);
   } catch { r.writeHead(404).end(); }
 }).listen(0, "127.0.0.1");
 await new Promise(ok => server.once("listening", ok));
@@ -49,12 +53,20 @@ const settled = page => page.evaluate(async () => {
 });
 const cached = (page, path) => page.evaluate(async p => Boolean(await caches.match(p)), path);
 const loads = (page, path) => page.evaluate(p => import(p).then(() => true, () => false), path);
+const get = (page, path) => page.evaluate(p => fetch(p).then(r => r.text()).then(t => t.length > 20 ? "original" : t, () => "nothing"), path);
+const CRATE = "/models/crate.glb", BARREL = "/models/barrel_red.glb", WALL = "/models/wall.glb", WOOD = "/textures/gun-wood-albedo.jpg", SOLDIER = "/models/soldier.glb";
+const BOT = "/characters/Models/GLB%20format/character-a.glb";
 const deploy = dir => { live = dir; asked = []; };
 
 try {
   const old = await open();
   assert.equal(await shown(old), "1.0.0");
   await until("the first visit stores the game", async () => await settled(old) && await cached(old, await arena(dirs[0])));
+  for (const file of [CRATE, WALL, BOT]) assert.equal(await get(old, file), "original");
+  // stored without a hash, the way the game did it up to 6.8.0; the browser's own cache has the texture too
+  await old.evaluate(async files => { const cache = await caches.open("hn-runtime-v1"); for (const file of files) await cache.add(file); }, [SOLDIER, BARREL]);
+  await old.evaluate(file => fetch(file, { cache: "reload" }).then(r => r.arrayBuffer()).then(() => undefined), WOOD);
+  await until("models are stored on first use", () => old.evaluate(async files => (await Promise.all(files.map(f => caches.match(f, { ignoreSearch: true })))).every(Boolean), [CRATE, WALL, BOT, SOLDIER, BARREL]));
 
   // an update that can't be downloaded completely must not replace the one that works
   deploy(dirs[1]); broken = await main(dirs[1]);
@@ -70,19 +82,32 @@ try {
   assert.equal(await shown(page), "2.0.0", "online the new version shows at once");
   await until("the update is stored", async () => await settled(page) && await cached(page, await arena(dirs[1])));
   assert(!asked.some(p => p.startsWith("/assets/three-")), "unchanged files are not downloaded again");
+  assert.equal(await get(page, CRATE), "crate 2", "a changed model replaces the stored one");
+  assert.equal(await get(page, BARREL), "barrel 2", "also one stored by an older version of the game");
+  assert.equal(await get(page, WOOD), "wood 2", "and the browser's own copy of a changed texture is not used");
+  for (const file of [WALL, BOT, SOLDIER]) assert.equal(await get(page, file), "original");
+  for (const file of [WALL, BOT, SOLDIER]) assert(!asked.includes(decodeURI(file)), `${file} has not changed and is not downloaded again`);
   gone = true;                               // offline, for the service worker too
   await assert.rejects(fetch(url));
   await page.reload({ waitUntil: "load" });
   assert.equal(await shown(page), "2.0.0", "offline it is the new version as well");
   assert(await loads(page, await arena(dirs[1])), "with Iron Yard");
+  for (const [file, text] of [[CRATE, "crate 2"], [BARREL, "barrel 2"], [WOOD, "wood 2"], [WALL, "original"], [SOLDIER, "original"], [BOT, "original"]]) assert.equal(await get(page, file), text, `${file} offline`);
   assert(await loads(old, await arena(dirs[0])), "a tab from before the update can still open Iron Yard");
   gone = false;
 
-  deploy(dirs[2]);
+  deploy(dirs[2]); broken = "barrel_red";     // a model that can't be downloaded doesn't hold up the update
   await page.reload({ waitUntil: "load" });
   await until("the next update is stored", async () => await settled(page) && await cached(page, await arena(dirs[2])));
   await until("versions before the last one are cleaned up", async () => !await cached(page, await main(dirs[0])));
   assert(await cached(page, await main(dirs[1])), "the last one stays for open tabs");
+  assert(!asked.includes(CRATE) && !asked.includes(WOOD), "nothing is downloaded again that is the same as in the last version");
+  gone = true;
+  assert.equal(await get(page, BARREL), "barrel 2", "offline the older model is better than none");
+  gone = false; broken = "";
+  assert.equal(await get(page, BARREL), "barrel 3", "and it is replaced as soon as that works");
+  const copies = () => page.evaluate(async file => (await (await caches.open("hn-runtime-v1")).keys()).filter(r => new URL(r.url).pathname === file).length, CRATE);
+  assert.equal(await copies(), 1, "one copy of each is kept");
 } finally {
   await browser.close();
   server.close();
