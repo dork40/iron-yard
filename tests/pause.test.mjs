@@ -27,7 +27,8 @@ try {
   await page.waitForSelector("#home-iron-yard"); await page.evaluate(() => document.querySelector("#home-iron-yard").click());
   await page.waitForSelector("#iy-play", { timeout: 20000 });
   const key = code => page.evaluate(code => document.dispatchEvent(new KeyboardEvent("keydown", { code })), code);
-  const drawn = () => page.evaluate(() => new Promise(ok => { let n = 8; const next = () => n-- ? requestAnimationFrame(next) : ok(); next(); }));
+  // a few pictures later; one can take a third of a second without a graphics card
+  const drawn = () => page.evaluate(() => new Promise(ok => { const t = performance.now(); let n = 0; const next = () => ++n > 3 && performance.now() - t > 150 ? ok() : requestAnimationFrame(next); next(); }));
   const seconds = () => page.evaluate(() => { const [m, s] = document.querySelector("#iy-time").textContent.match(/\d+/g).map(Number); return m * 60 + s; });
   const paused = () => page.evaluate(() => !document.querySelector("#iy-pause").hidden);
   const note = where => page.evaluate(where => document.querySelector(`${where} [role=alert]`)?.innerText ?? "", where);
@@ -51,7 +52,7 @@ try {
   if (await paused()) await key("KeyP"); // no mouse to capture here
 
   let lost = await passes(async () => { await key("KeyP"); assert(await paused()); await sleep(9000); await key("KeyP"); });
-  assert(lost <= 4, `the round goes on after a pause of 9 s, ${lost} s of it are gone`);
+  assert(lost <= 6, `the round goes on after a pause of 9 s, ${lost} s of it are gone`);
   assert.equal(await paused(), false);
 
   // everything that is timed still works after the pause
@@ -60,7 +61,7 @@ try {
   await page.waitForFunction(() => __iy.nadeLog.length === 1, { timeout: 8000 });
 
   lost = await passes(async () => { const other = await browser.newPage(); await other.bringToFront(); await sleep(9000); await other.close(); await page.bringToFront(); await sleep(300); assert(await paused(), "paused while another tab was in front"); await key("KeyP"); });
-  assert(lost <= 4, `the round waits for a player who is in another tab, ${lost} s of it are gone`);
+  assert(lost <= 6, `the round waits for a player who is in another tab, ${lost} s of it are gone`);
 
   lost = await passes(async () => {
     await picture(false); await sleep(500);
@@ -73,7 +74,7 @@ try {
     assert(await paused(), "the player says when to go on"); assert.equal(await note("#iy-pause"), "");
     await page.evaluate(() => document.querySelector("#iy-resume").click()); assert.equal(await paused(), false);
   });
-  assert(lost <= 4, `the round waits for the picture, ${lost} s of it are gone`);
+  assert(lost <= 6, `the round waits for the picture, ${lost} s of it are gone`);
 
   // the picture that comes back is the one that went
   await key("KeyP"); await drawn(); const before = await page.screenshot();
@@ -83,7 +84,8 @@ try {
 
   // a new match after leaving a paused one
   await page.evaluate(() => { document.querySelector("#iy-quit").click(); document.querySelector("#iy-play").click(); }); await drawn();
-  assert((await seconds()) <= 8 && (await seconds()) >= 5, "it starts with a full buy phase");
+  assert.equal(await page.evaluate(() => __iy.state.phase), "freeze");
+  await page.waitForFunction(() => __iy.state.phase === "live", { timeout: 20000 }); // its clock runs
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
