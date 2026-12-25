@@ -106,18 +106,24 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const found = document.querySelector<HTMLElement>("#iy"); if (!found) return;
   const root: HTMLElement = found;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
+  const settings: FpsSettings = loadSettings();
+  let renderer: THREE.WebGLRenderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: settings.graphics.quality !== "low", powerPreference: "high-performance" }); }
+  catch { // blocked graphics driver, hardware acceleration switched off: nothing in this menu would work
+    root.querySelectorAll(".iy-menu-card > :not(.iy-brand, .iy-actions), .iy-actions > :not(#arena-return)").forEach(el => el.remove());
+    root.querySelector(".iy-brand")!.insertAdjacentHTML("afterend", `<p class="iy-no-3d" role="alert">Iron Yard needs 3D graphics (WebGL), and your browser could not start them. Check that hardware acceleration is switched on in the browser's settings and restart it, or try another browser.</p>`);
+    return;
+  }
   document.body.dataset.iyActive = "true";
   // touch UI only for real touch-first devices: a Steam Deck (touchscreen + trackpads) or a touch laptop reports
   // "ontouchstart" but its primary pointer is fine, and showing thumbsticks there broke pointer lock and covered the HUD
   const touchDevice = matchMedia("(pointer: coarse)").matches || ("ontouchstart" in window && !matchMedia("(any-pointer: fine)").matches);
-  const settings: FpsSettings = loadSettings();
   let opts = loadOptions();
   const pad = new Pad();
   void preload(["pistol", "rifle_ak", "rifle_m4", "smg", "sniper", "soldier", "crate", "barrier", "container_blue"]);
 
   // renderer + scenes
   const host = $("iy-canvas");
-  const renderer = new THREE.WebGLRenderer({ antialias: settings.graphics.quality !== "low", powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.autoClear = false;
   renderer.shadowMap.enabled = settings.graphics.shadows; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, settings.graphics.pixelRatio));

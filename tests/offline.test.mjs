@@ -2,7 +2,7 @@
 // new files are downloaded, and a tab left open from before the update can still load its own Iron Yard code.
 // Models, textures and music are stored when the game first needs them; the ones that change under the same name are replaced.
 // The ground textures were PNG once: who has those gets the WebP ones with the update and keeps no PNG.
-// Builds the game three times with different version numbers and serves it here. Usage: node tests/offline.test.mjs
+// Builds the game three times with different version numbers and serves it here. Usage: node tests/offline.test.mjs, with FIREFOX=/path/to/firefox in Firefox
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
@@ -43,7 +43,7 @@ const server = createServer(async (q, r) => {
 await new Promise(ok => server.once("listening", ok));
 const url = `http://127.0.0.1:${server.address().port}/games/`;
 
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable", args: ["--no-sandbox"] });
+const browser = await puppeteer.launch(process.env.FIREFOX ? { browser: "firefox", executablePath: process.env.FIREFOX } : { executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable", args: ["--no-sandbox"] });
 const until = async (what, f) => {
   for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise(ok => setTimeout(ok, 100)); }
   assert.fail(what);

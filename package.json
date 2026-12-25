@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build && node tools/place-site.mjs",
     "preview": "vite preview",
-    "test": "node tests/site.test.mjs && node tests/stars.test.mjs && node tests/bottle-shot.test.mjs && node tests/gamepad.test.mjs && node tests/iy-pad.test.mjs && node tests/knife-speed.test.mjs && node tests/spray.test.mjs && node tests/lineups.test.mjs && node tests/arcade.test.mjs && node tests/no-models.test.mjs && node tests/music.test.mjs && node tests/offline.test.mjs"
+    "test": "node tests/site.test.mjs && node tests/stars.test.mjs && node tests/bottle-shot.test.mjs && node tests/gamepad.test.mjs && node tests/iy-pad.test.mjs && node tests/knife-speed.test.mjs && node tests/spray.test.mjs && node tests/lineups.test.mjs && node tests/arcade.test.mjs && node tests/no-models.test.mjs && node tests/no-webgl.test.mjs && node tests/music.test.mjs && node tests/offline.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
