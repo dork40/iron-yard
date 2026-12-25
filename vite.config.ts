@@ -1,22 +1,26 @@
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
-// Emits /precache-manifest.json listing every built JS/CSS chunk (including the lazy Iron Yard
-// chunk) so the service worker can make the whole game playable offline after one visit.
-function precacheManifest(): Plugin {
+// Writes the version and every built file (including the lazy Iron Yard chunk) into sw.js, so the whole
+// game is playable offline after one visit and every new build reaches players who have it installed.
+function offlineFiles(): Plugin {
   return {
-    name: "hn-precache-manifest",
+    name: "hn-offline-files",
     apply: "build",
-    generateBundle(_options, bundle) {
-      const files = Object.keys(bundle).filter(name => /\.(js|css|html|png|svg|webmanifest)$/.test(name)).map(name => name === "index.html" ? "/games/index.html" : `/${name}`);
-      const version = Object.keys(bundle).filter(name => name.startsWith("assets/")).sort().join("|");
-      let hash = 0; for (const char of version) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-      this.emitFile({ type: "asset", fileName: "precache-manifest.json", source: JSON.stringify({ version: (hash >>> 0).toString(36), files }) });
+    writeBundle({ dir }, bundle) {
+      const files = Object.keys(bundle).map(name => name === "index.html" ? "/games/index.html" : `/${name}`).sort();
+      const sw = join(dir!, "sw.js"), source = readFileSync(sw, "utf8"), blank = '{ version: "dev", files: [] }';
+      const version = createHash("sha1").update(files.join()).update(source).update(readFileSync(join(dir!, "index.html"))).digest("hex").slice(0, 10);
+      if (!source.includes(blank)) this.error("public/sw.js has no place for the version");
+      writeFileSync(sw, source.replace(blank, JSON.stringify({ version, files })));
     },
   };
 }
 
 export default defineConfig({
-  plugins: [precacheManifest()],
+  plugins: [offlineFiles()],
   build: {
     rollupOptions: {
       output: {
