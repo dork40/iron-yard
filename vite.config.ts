@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
 const sha = (data: Buffer) => createHash("sha1").update(data).digest("hex").slice(0, 10);
-// The 3D files the game loads, not the other formats that came with the characters.
-const isMedia = (file: string) => /^(models|textures|characters\/Models\/GLB format)\//.test(file);
+// The music and the 3D files the game loads, not the other formats that came with the characters.
+const isMedia = (file: string) => /^(audio|models|textures|characters\/Models\/GLB format)\//.test(file);
 
 // Writes the version and every built file (including the lazy Iron Yard chunk) into sw.js, so the whole
 // game is playable offline after one visit and every new build reaches players who have it installed.
-// Models and textures get the hash of their content there, so a changed one replaces the copy a player has.
+// Models, textures and music get the hash of their content there, so a changed one replaces the copy a player has.
 function offlineFiles(): Plugin {
   return {
     name: "hn-offline-files",

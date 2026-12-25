@@ -1,5 +1,5 @@
 // High Noon Showdown service worker: precaches the app shell and every built chunk so duels vs Ash and
-// Iron Yard vs bots work offline. Large 3D assets (models, textures, characters) are cached on first use.
+// Iron Yard vs bots work offline. 3D files (models, textures, characters) and music are cached on first use.
 // The build (vite.config.ts) fills in the next line. Browsers only look for an update when this file changes.
 const { version, files, media } = { version: "dev", files: [], media: {} };
 const extras = ["/games/", "/manifest.webmanifest", "/icon.svg", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/og-image.png"];
@@ -11,7 +11,7 @@ async function store(cache, url) {
   return known ? cache.put(url, known) : cache.add(new Request(url, { cache: "reload" }));
 }
 
-// Models, textures and characters keep their name when they change, so they are asked for and stored with the
+// Models, textures, characters and music keep their name when they change, so they are asked for and stored with the
 // hash of their content (?v=...). That also gets past older copies in the browser's own cache and at Cloudflare.
 // A PNG or JPG that has become a WebP is answered with that, also for tabs from before the update.
 const current = url => {
@@ -48,7 +48,7 @@ self.addEventListener("activate", event => event.waitUntil((async () => {
   await Promise.all((await runtime.keys()).map(async request => {
     const { pathname, search } = new URL(request.url), key = current(request.url);
     // An older copy stays only as long as the new one is missing.
-    const old = key ? key !== pathname + search && await runtime.match(key) : /^\/(assets|models|textures|characters)\//.test(pathname);
+    const old = key ? key !== pathname + search && await runtime.match(key) : /^\/(assets|audio|models|textures|characters)\//.test(pathname);
     if (old) await runtime.delete(request);
   }));
   await self.clients.claim();

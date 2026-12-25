@@ -1,6 +1,6 @@
 // The installed game after an update (public/sw.js): a returning player gets the new version offline as well, only
 // new files are downloaded, and a tab left open from before the update can still load its own Iron Yard code.
-// Models and textures are stored when a match first needs them; the ones that change under the same name are replaced.
+// Models, textures and music are stored when the game first needs them; the ones that change under the same name are replaced.
 // The ground textures were PNG once: who has those gets the WebP ones with the update and keeps no PNG.
 // Builds the game three times with different version numbers and serves it here. Usage: node tests/offline.test.mjs
 import assert from "node:assert/strict";
@@ -60,14 +60,14 @@ const cached = (page, path) => page.evaluate(async p => Boolean(await caches.mat
 const loads = (page, path) => page.evaluate(p => import(p).then(() => true, () => false), path);
 const get = (page, path) => page.evaluate(p => fetch(p).then(r => r.text()).then(t => t.length > 20 ? "original" : t, () => "nothing"), path);
 const CRATE = "/models/crate.glb", BARREL = "/models/barrel_red.glb", WALL = "/models/wall.glb", WOOD = "/textures/gun-wood-albedo.jpg", SOLDIER = "/models/soldier.glb";
-const BOT = "/characters/Models/GLB%20format/character-a.glb";
+const MUSIC = "/audio/victory.ogg", BOT = "/characters/Models/GLB%20format/character-a.glb";
 const deploy = dir => { live = dir; asked = []; };
 
 try {
   const old = await open();
   assert.equal(await shown(old), "1.0.0");
   await until("the first visit stores the game", async () => await settled(old) && await cached(old, await arena(dirs[0])));
-  for (const file of [CRATE, WALL, BOT, `${GROUND}.png`]) assert.equal(await get(old, file), "original");
+  for (const file of [CRATE, WALL, BOT, MUSIC, `${GROUND}.png`]) assert.equal(await get(old, file), "original");
   // stored without a hash, the way the game did it up to 6.8.0; the browser's own cache has the texture too
   await old.evaluate(async files => { const cache = await caches.open("hn-runtime-v1"); for (const file of files) await cache.add(file); }, [SOLDIER, BARREL]);
   await old.evaluate(file => fetch(file, { cache: "reload" }).then(r => r.arrayBuffer()).then(() => undefined), WOOD);
@@ -90,8 +90,8 @@ try {
   assert.equal(await get(page, CRATE), "crate 2", "a changed model replaces the stored one");
   assert.equal(await get(page, BARREL), "barrel 2", "also one stored by an older version of the game");
   assert.equal(await get(page, WOOD), "wood 2", "and the browser's own copy of a changed texture is not used");
-  for (const file of [WALL, BOT, SOLDIER]) assert.equal(await get(page, file), "original");
-  for (const file of [WALL, BOT, SOLDIER]) assert(!asked.includes(decodeURI(file)), `${file} has not changed and is not downloaded again`);
+  for (const file of [WALL, BOT, SOLDIER, MUSIC]) assert.equal(await get(page, file), "original");
+  for (const file of [WALL, BOT, SOLDIER, MUSIC]) assert(!asked.includes(decodeURI(file)), `${file} has not changed and is not downloaded again`);
   const type = (page, file) => page.evaluate(f => fetch(f).then(r => r.headers.get("content-type"), () => "nothing"), file);
   const pictures = () => page.evaluate(async () => (await (await caches.open("hn-runtime-v1")).keys()).map(r => new URL(r.url).pathname).filter(p => p.includes("concrete")));
   await until("the ground is replaced by the WebP one, nothing is kept twice", async () => (await pictures()).join() === `${GROUND}.webp`);
@@ -101,7 +101,8 @@ try {
   await page.reload({ waitUntil: "load" });
   assert.equal(await shown(page), "2.0.0", "offline it is the new version as well");
   assert(await loads(page, await arena(dirs[1])), "with Iron Yard");
-  for (const [file, text] of [[CRATE, "crate 2"], [BARREL, "barrel 2"], [WOOD, "wood 2"], [WALL, "original"], [SOLDIER, "original"], [BOT, "original"]]) assert.equal(await get(page, file), text, `${file} offline`);
+  for (const [file, text] of [[CRATE, "crate 2"], [BARREL, "barrel 2"], [WOOD, "wood 2"], [WALL, "original"], [SOLDIER, "original"], [BOT, "original"], [MUSIC, "original"]]) assert.equal(await get(page, file), text, `${file} offline`);
+  assert.equal(await get(page, "/audio/menu.ogg"), "nothing", "music that was never played is not downloaded in advance");
   assert.equal(await type(page, `${GROUND}.webp`), "image/webp", "the new ground offline, before any match with it");
   assert.equal(await type(old, `${GROUND}.png`), "image/webp", "and a tab from before the update gets a ground too");
   assert(await loads(old, await arena(dirs[0])), "a tab from before the update can still open Iron Yard");
