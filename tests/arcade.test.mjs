@@ -1,5 +1,6 @@
 // Arcade games (site/arcade/): gamepad following (idle non-standard pad at index 0, like the Steam Deck's raw
-// device, plus a driven standard pad), fresh-press-only input, and the music/sound toggles persisting.
+// device, plus a driven standard pad), fresh-press-only input, the music/sound toggles persisting, and no music
+// download while it is switched off.
 // Serves site/ itself; pass a base URL to test a live deploy instead: node tests/arcade.test.mjs https://gobbagoosh.com
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'node:http';
@@ -55,6 +56,27 @@ ok(await p.evaluate(() => __corral.state) === 'title', 'toggles: tapping the mus
 await p.goto(`${base}/arcade/stagecoach/`, { waitUntil: 'load' }); await sleep(600);
 ok(await p.evaluate(() => document.querySelector('.gg-m').classList.contains('off') && !document.querySelector('.gg-s').classList.contains('off')), 'toggles: music still off on another game, sound still on');
 await p.close();
+// music is 150-300 kB per game: not downloaded while music or sound is off, once and playing after switching it on
+for (const g of ['stagecoach', 'corral', 'brawl', 'derby']) for (const [off, code] of [['music', 'KeyM'], ['sound', 'KeyN'], ['', '']]) {
+  const c = await b.createBrowserContext(); p = await c.newPage(); // nothing in the browser's cache
+  const asked = []; p.on('request', r => { if (r.url().includes('.ogg')) asked.push(r.url()); });
+  await p.evaluateOnNewDocument(off => {
+    if (off) localStorage.setItem('gg-arcade-audio', JSON.stringify({ [off]: false }));
+    window.__loops = 0; const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...a) { if (this.loop) window.__loops++; return start.apply(this, a); };
+  }, off);
+  await p.goto(`${base}/arcade/${g}/`, { waitUntil: 'load' }); await sleep(300);
+  await p.mouse.click(640, 590); await p.keyboard.press('Space'); await sleep(700);
+  if (off) {
+    ok(asked.length === 0, `${g}: ${off} off, no music downloaded (${asked.length} requests)`);
+    await p.keyboard.press(code);
+  }
+  const plays = await p.waitForFunction(() => window.__loops > 0, { timeout: 8000 }).then(() => true, () => false);
+  if (off) { await p.keyboard.press(code); await p.keyboard.press(code); }
+  await sleep(300);
+  ok(plays && await p.evaluate(() => window.__loops) === 1 && asked.length === 1, `${g}: ${off ? `${off} on again` : 'music on'}, it plays, downloaded once (${asked.length} requests)`);
+  await c.close();
+}
 // online party games: lobby up, toggles visible, typing a name doesn't trip the M/N toggles, pad moves focus
 for (const g of ['brawl', 'derby']) {
   p = await open(g);

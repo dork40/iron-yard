@@ -11,6 +11,7 @@ const store = {
 const A = { ctx: null, master: null, music: null, sfx: null, buf: {}, src: null, want: null };
 const pref = Object.assign({ music: true, sound: true, v: 1 }, store.get('gg-arcade-audio', {}));
 const MUSIC_LEVEL = 0.25 * 0.8;
+const musicOn = () => pref.sound && pref.music;
 
 function ensureAudio() {
   if (A.ctx) { if (A.ctx.state === 'suspended') A.ctx.resume(); return A.ctx; }
@@ -20,28 +21,29 @@ function ensureAudio() {
   A.music = A.ctx.createGain(); A.music.connect(A.master);
   A.sfx = A.ctx.createGain(); A.sfx.connect(A.master);
   applyPref();
-  if (A.want) playMusic(A.want);
   return A.ctx;
 }
 function applyPref() {
   if (!A.ctx) return;
   const t = A.ctx.currentTime;
-  A.music.gain.setTargetAtTime(pref.sound && pref.music ? MUSIC_LEVEL : 0, t, .05);
+  A.music.gain.setTargetAtTime(musicOn() ? MUSIC_LEVEL : 0, t, .05);
   A.sfx.gain.setTargetAtTime(pref.sound ? .9 : 0, t, .02);
+  if (A.want) playMusic(A.want); // if it was switched on just now
 }
 async function playMusic(name) {
   A.want = name;
-  if (!A.ctx) return;
+  if (!A.ctx || !musicOn()) return; // music that is off isn't downloaded, applyPref() asks again
   try {
-    if (!A.buf[name]) {
-      const r = await fetch(new URL(`audio/${name}.ogg`, import.meta.url));
-      A.buf[name] = await A.ctx.decodeAudioData(await r.arrayBuffer());
-    }
+    const buffer = await (A.buf[name] ||= loadMusic(name));
     if (A.want !== name || (A.src && A.src._name === name)) return;
     if (A.src) try { A.src.stop(); } catch { }
-    const s = A.ctx.createBufferSource(); s.buffer = A.buf[name]; s.loop = true; s._name = name;
+    const s = A.ctx.createBufferSource(); s.buffer = buffer; s.loop = true; s._name = name;
     s.connect(A.music); s.start(); A.src = s;
-  } catch { /* music is optional */ }
+  } catch { delete A.buf[name]; /* music is optional, the next round tries again */ }
+}
+async function loadMusic(name) {
+  const r = await fetch(new URL(`audio/${name}.ogg`, import.meta.url));
+  return A.ctx.decodeAudioData(await r.arrayBuffer());
 }
 export function musicGain() { return A.music ? A.music.gain.value : 0; }
 
