@@ -18,6 +18,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - run: npm test                 # with the Chrome that is on the runner
+      - name: Offline play and updates in Firefox
+        run: FIREFOX="$(command -v firefox)" node tests/offline.test.mjs
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
