@@ -20,9 +20,13 @@ export async function instance(name: string) {
 export function preload(names: string[]) { return Promise.allSettled(names.map(loadModel)); }
 
 const tex = new THREE.TextureLoader();
-function tiled(path: string, repeat: number, color: boolean, failed: () => void) {
-  const t = tex.load(path, undefined, undefined, failed); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
-  t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
+function tiled(path: string, repeat: number, color: boolean, loaded: (t: THREE.Texture) => void) {
+  const t = tex.load(path, loaded, undefined, () => undefined); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace;
+}
+/** One pixel in the average colour of a texture, until that is loaded (without any it would be drawn black). */
+function average(r: number, g: number, b: number, color: boolean) {
+  const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (color) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
 }
 
 // ── procedural wall textures (no downloads): masonry courses, grime, chipped edges ─────────────────
@@ -152,13 +156,16 @@ export function buildWorld(scene: THREE.Scene, id: ArenaMapId, quality: "low" | 
   group.add(sky(data), skyline(data, rnd));
 
   // ground: concrete slab (or packed sand) inside, darker dirt beyond the walls
-  const plain = (map: "map" | "roughnessMap") => () => { concrete[map] = null; concrete.needsUpdate = true; }; // a texture that is missing is drawn black
   const concrete: THREE.MeshStandardMaterial = data.ground === "sand"
     ? new THREE.MeshStandardMaterial({ map: (() => { const t = wallTexture("sandfloor").clone(); t.repeat.set(w / 6, d / 6); t.needsUpdate = true; return t; })(), roughness: 1 })
     : new THREE.MeshStandardMaterial({
-      map: tiled("/textures/concrete-floor-albedo.png", w / 6, true, plain("map")), roughnessMap: tiled("/textures/concrete-floor-roughness.png", w / 6, false, plain("roughnessMap")),
+      map: average(124, 114, 95, true), roughnessMap: average(132, 132, 132, false),
       color: new THREE.Color(data.ground === "asphalt" ? "#77736e" : "#bdb4a6"), roughness: .95, metalness: 0,
     });
+  if (data.ground !== "sand") {
+    tiled("/textures/concrete-floor-albedo.webp", w / 6, true, t => { concrete.map = t; });
+    tiled("/textures/concrete-floor-roughness.webp", w / 6, false, t => { concrete.roughnessMap = t; });
+  }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), concrete); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: a.ground, roughness: 1 }));
   outer.rotation.x = -Math.PI / 2; outer.position.y = -.02; group.add(outer);

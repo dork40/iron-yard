@@ -34,6 +34,9 @@ try {
     // solid boxes of the map that nothing is drawn for
     window.unseen = async id => {
       const scene = new THREE.Scene(), world = g.buildWorld(scene, id, "low");
+      const floor = world.group.children.find(o => o.geometry?.type === "PlaneGeometry").material;
+      const ground = () => [floor.map, floor.roughnessMap ?? floor.map].map(t => !t?.image ? "black" : t.image.width > 1 ? "texture" : "plain").join(); // a texture without a picture is drawn black
+      const before = ground();
       await Promise.race([world.ready.catch(() => undefined), sleep(8000)]); await sleep(300);
       const drawn = [], m = new THREE.Matrix4();
       world.group.traverse(o => {
@@ -41,9 +44,8 @@ try {
         for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); drawn.push(o.geometry.boundingBox.clone().applyMatrix4(m)); }
       });
       const props = g.solidBoxes(g.maps[id]).slice((g.maps[id].blocks ?? []).length);
-      const floor = world.group.children.find(o => o.geometry?.type === "PlaneGeometry").material;
       return { props: props.length, unseen: props.filter(b => { const at = new THREE.Vector3((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2); return !drawn.some(d => d.clone().expandByScalar(.05).containsPoint(at)); }).length,
-        floor: floor.map ? floor.map.image ? "texture" : "black" : "plain" };
+        before, floor: ground() };
     };
     window.people = async () => {
       const scene = new THREE.Scene(), chars = new g.Characters(scene), all = [actor(1, "attack"), actor(2, "defend")];
@@ -62,9 +64,9 @@ try {
   });
 
   for (const id of ["sandstone", "iron-yard", "freight-terminal"]) {
-    const { props, unseen, floor } = await page.evaluate(id => window.unseen(id), id);
+    const { props, unseen, before, floor } = await page.evaluate(id => window.unseen(id), id);
     assert(props > 0); assert.equal(unseen, 0, `${id}: ${unseen} of ${props} solid things can't be seen`);
-    assert.equal(floor, id === "sandstone" ? "texture" : "plain", `${id}: the ground`);
+    for (const now of [before, floor]) assert.equal(now, id === "sandstone" ? "texture,texture" : "plain,plain", `${id}: the ground`);
   }
   const { armed, standing, looks, dead } = await page.evaluate(() => window.people());
   for (const h of standing) assert(h > 1.6 && h < 2, `opponents are as tall as they are (${h} m)`);
@@ -79,7 +81,7 @@ try {
   const real = await page.evaluate(() => window.people());
   assert(real.skinned && real.armed, "the real soldiers are loaded");
   assert.notDeepEqual(await page.evaluate(() => window.gun()), plain, "and the real gun");
-  assert.deepEqual(await page.evaluate(() => window.unseen("iron-yard")).then(r => [r.unseen, r.floor]), [0, "texture"], "and the yard");
+  assert.deepEqual(await page.evaluate(() => window.unseen("iron-yard")).then(r => [r.unseen, r.before, r.floor]), [0, "plain,plain", "texture,texture"], "and the yard, with a plain ground until the textures are there");
 } finally {
   await browser.close();
   server.close();
