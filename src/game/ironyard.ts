@@ -159,7 +159,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
 
   // ── setup a match ──
   const startMatch = (online?: OnlineStart) => {
-    clock.reset();
+    clearHud();
     opts = online ? { ...loadOptions(), map: online.map as ArenaMapId } : loadOptions();
     opts = modes.adjustOptions(opts, Boolean(online)); // [modes]
     world?.dispose(); fx.clear();
@@ -279,7 +279,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       vm.fire(now, Math.min(1, spec.damage / 60)); pad.rumble(.25, .5, 60);
       if (spec.scope && !spec.automatic) { scopeLevel = 0; } // unscope after a bolt shot
     }
-    if (w.ammo === 0 && w.reserve > 0 && spec.slot !== "melee") setTimeout(() => reload(a), 250);
+    if (w.ammo === 0 && w.reserve > 0 && spec.slot !== "melee") clock.after(250, () => reload(a));
     return true;
   }
   function reload(a: Actor) {
@@ -336,7 +336,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     const tag = weapon === "he" ? "FRAG" : weapon === "molotov" ? "FIRE" : weapon === "bomb" ? "C4" : WEAPON_TAG[weapon] ?? weapons[weapon].name;
     const self = killer === victim;
     row.innerHTML = `${self ? "" : `<span class="t-${killer.team}">${esc(killer.name)}</span>${assister ? `<small>+</small><span class="t-${assister.team} as">${esc(assister.name)}</span>` : ""}`}<em class="iy-wtag">${esc(tag)}</em>${head ? HS_SVG : ""}<span class="t-${victim.team}">${esc(victim.name)}</span>`;
-    feed.prepend(row); setTimeout(() => row.remove(), 7000); while (feed.children.length > 6) feed.lastChild?.remove();
+    feed.prepend(row); clock.after(7000, () => row.remove()); while (feed.children.length > 6) feed.lastChild?.remove();
   }
   const hitEl = $("iy-hit");
   function hitMarker(head: boolean, kill: boolean, dmg?: number, victim?: Actor) {
@@ -370,11 +370,13 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     sfx.hurt(); pad.rumble(.6, .3, 120);
     const ang = Math.atan2(from.body.pos.x - me.body.pos.x, from.body.pos.z - me.body.pos.z) + player.yaw;
     const arrow = document.createElement("i"); arrow.style.transform = `rotate(${-ang * 180 / Math.PI + 180}deg)`; arrow.style.opacity = String(Math.min(1, .4 + amount / 60));
-    dmgEl.append(arrow); setTimeout(() => arrow.remove(), 900);
+    dmgEl.append(arrow); clock.after(900, () => arrow.remove());
     punch.x += .02; // aim punch when you get shot (tagging)
   }
-  let centerTimer = 0;
-  function center(text: string, ms = 2200) { const c = $("iy-center"); c.textContent = text; c.classList.add("on"); clearTimeout(centerTimer); centerTimer = window.setTimeout(() => c.classList.remove("on"), ms); }
+  let centerUntil = 0;
+  function center(text: string, ms = 2200) { const c = $("iy-center"); c.textContent = text; c.classList.add("on"); const until = centerUntil = clock.now() + ms; clock.after(ms, () => { if (until === centerUntil) c.classList.remove("on"); }); }
+  /** nothing of the last match stays on the screen */
+  function clearHud() { clock.reset(); feed.replaceChildren(); dmgEl.replaceChildren(); $("iy-center").classList.remove("on"); $("iy-banner").hidden = true; flashEl.style.transition = "none"; flashEl.style.opacity = "0"; }
 
   // ── round events ──
   function onMatchEvent(e: MatchEvent) {
@@ -393,7 +395,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
       { // round MVP (CS rules, simplified): the defuser / the planter on a bomb win, else the winner with the most kills this round
         const mates = actors.filter(a => a.team === e.winner || (origMe && a === origMe && me.team === e.winner));
         const mvp = e.reason === "defuse" && defuser ? defuser : e.reason === "bomb" && planter ? planter : [...mates].sort((x, y) => (y.kills - pstat(y).k0) - (x.kills - pstat(x).k0))[0];
-        if (mvp && (e.reason === "defuse" || e.reason === "bomb" || mvp.kills - pstat(mvp).k0 > 0)) { pstat(mvp).mvp++; if (mvp === me || mvp === origMe) setTimeout(() => center("★ ROUND MVP", 1800), 1200); }
+        if (mvp && (e.reason === "defuse" || e.reason === "bomb" || mvp.kills - pstat(mvp).k0 > 0)) { pstat(mvp).mvp++; if (mvp === me || mvp === origMe) clock.after(1200, () => center("★ ROUND MVP", 1800)); }
       }
       const youWon = e.winner === me.team, why = { elimination: "ENEMIES ELIMINATED", bomb: "THE BOMB EXPLODED", defuse: "THE BOMB WAS DEFUSED", time: "TIME RAN OUT" }[e.reason];
       banner(`${e.winner === "attack" ? "ATTACKERS" : "DEFENDERS"} WIN`, why, youWon); sfx.ui("round"); modes.onRoundEnd(); // [modes] replay button
@@ -402,13 +404,14 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (e.type === "match-over") {
       releaseTakeover(); ended = true; const won = e.winner === me.team;
       const note = modes.onMatchOver(won); // [modes] stats event + crates
-      setTimeout(() => { showBoard(true, won); if (note) $("iy-board").querySelector(".iy-board-card > p")?.insertAdjacentHTML("afterend", note); onComplete({ won, accuracy: shots ? hits / shots : 0, eliminations: kills }); }, 2500);
+      onComplete({ won, accuracy: shots ? hits / shots : 0, eliminations: kills }); // counts even if the player leaves before the board
+      clock.after(2500, () => { showBoard(true, won); if (note) $("iy-board").querySelector(".iy-board-card > p")?.insertAdjacentHTML("afterend", note); });
     }
   }
   function ps0() { return pad.state.connected ? "PRESS VIEW" : "PRESS B"; }
   function banner(title: string, sub: string, good: boolean) {
     const b = $("iy-banner"); b.innerHTML = `<b>${title}</b><span>${sub}</span>`; b.dataset.good = String(good); b.hidden = false;
-    setTimeout(() => { b.hidden = true; }, RULES.roundEnd * 1000 - 600);
+    clock.after(RULES.roundEnd * 1000 - 600, () => { b.hidden = true; });
   }
 
   // ── bomb ──
@@ -617,6 +620,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   function setPaused(v: boolean) {
     if (!playing || (lost && !v)) return; paused = v; $("iy-pause").hidden = !v;
     if (!v) clock.go(); else if (!net.active) clock.stop();
+    for (const a of $("iy-hud").getAnimations({ subtree: true })) if (!v) { if (a.playState === "paused") a.play(); } else if (!net.active) a.pause(); // the white of a flash grenade waits too
     if (v) { closePanel("iy-buy"); keys.clear(); fireHeld = false; document.exitPointerLock?.(); } else lockPointer();
   }
   // away without the mouse being released first (phone, controller, buy menu open): wait there too
@@ -695,7 +699,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     // one of them answers in the feed, like a radio reply
     const who = bots[Math.floor(Math.random() * bots.length)].actor;
     const row = document.createElement("div"); row.className = "iy-kill iy-say"; row.innerHTML = `<span class="t-${who.team}">${esc(who.name)}</span><em>(RADIO) ${esc(r.say)}</em>`;
-    feed.prepend(row); setTimeout(() => row.remove(), 4000); while (feed.children.length > 6) feed.lastChild?.remove();
+    feed.prepend(row); clock.after(4000, () => row.remove()); while (feed.children.length > 6) feed.lastChild?.remove();
     sfx.ui("click");
   }
   function clearOrders() { orderLabel = ""; $("iy-order").hidden = true; radioClose(); }
@@ -783,7 +787,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   /** kills made while controlling a bot count for the player (CS2) */
   const creditFor = (killer: Actor) => (origMe && killer === me ? origMe : killer);
 
-  function quit() { releaseTakeover(); takenRound = -1; clearOrders(); modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
+  function quit() { clearHud(); releaseTakeover(); takenRound = -1; clearOrders(); modes.onQuit(); net.leave(); playing = false; paused = false; ended = false; root.querySelectorAll<HTMLElement>(".iy-panel").forEach(p => (p.hidden = true)); document.exitPointerLock?.(); show("menu"); }
 
   // settings panel
   function renderSettings() {
@@ -826,7 +830,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const els = { time: $("iy-time"), phase: $("iy-phase"), sa: $("iy-s-a"), sd: $("iy-s-d"), hp: $("iy-hp"), ar: $("iy-ar"), helm: $("iy-helm"), money: $("iy-money"), gun: $("iy-gun"), ammo: $("iy-ammo"), reserve: $("iy-reserve"), slots: $("iy-slots"), bomb: $("iy-bomb"), scope: $("iy-scope"), cross: $("iy-cross"), progress: $("iy-progress"), pbar: $("iy-progress-bar"), plabel: $("iy-progress-label"), spec: $("iy-spec"), alive: $("iy-alive") };
   let hudTick = 0;
   const frame = (now: number) => {
-    raf = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame); clock.run();
     const realDt = Math.min(.25, (now - lastFrame) / 1000); lastFrame = now; const dt = Math.min(.05, realDt); realDtRef = realDt;
     let ps = pad.poll();
     if (ps.connected !== padWas) { padWas = ps.connected; $("iy-touch").hidden = !(playing && touchDevice && !ps.connected); }

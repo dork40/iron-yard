@@ -1,5 +1,6 @@
 // Iron Yard: a paused match stands still, the clock too, and goes on properly afterwards. It pauses by itself when another
 // tab or app is in front and when the graphics driver restarts and takes the 3D picture away.
+// Messages and the white of a flash grenade wait too, and what is left of a finished match doesn't reach the next one.
 // Usage: node tests/pause.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -23,7 +24,7 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? "
 try {
   const page = await browser.newPage(), errors = []; page.on("pageerror", e => errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/games/`, { waitUntil: "load" });
-  await page.evaluate(() => localStorage.setItem("iron-yard-options-v2", JSON.stringify({ map: "sandstone", teamSize: 1 })));
+  await page.evaluate(() => localStorage.setItem("iron-yard-options-v2", JSON.stringify({ map: "sandstone", teamSize: 1, length: "short" })));
   await page.waitForSelector("#home-iron-yard"); await page.evaluate(() => document.querySelector("#home-iron-yard").click());
   await page.waitForSelector("#iy-play", { timeout: 20000 });
   const key = code => page.evaluate(code => document.dispatchEvent(new KeyboardEvent("keydown", { code })), code);
@@ -91,6 +92,36 @@ try {
   await page.evaluate(() => { document.querySelector("#iy-quit").click(); document.querySelector("#iy-play").click(); }); await drawn();
   assert.equal(await page.evaluate(() => __iy.state.phase), "freeze");
   await page.waitForFunction(() => __iy.state.phase === "live", { timeout: 20000 }); // its clock runs
+
+  // what is on the screen for a moment is still there after the pause
+  const white = () => page.evaluate(() => Number(getComputedStyle(document.querySelector("#iy-flash")).opacity));
+  const shown = id => page.evaluate(id => !document.querySelector(id).hidden, id);
+  if (await paused()) await key("KeyP");
+  await page.evaluate(() => { __iy.god(); __iy.look(0, -1.2); __iy.give("flash"); __iy.throwNade("flash"); });
+  await page.waitForFunction(() => { if (getComputedStyle(document.querySelector("#iy-flash")).opacity < .5) return false; document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyP" })); return true; }, { timeout: 20000 });
+  const blind = await white(); await sleep(4000);
+  assert.equal(await white(), blind, "the white of the flash grenade doesn't wear off during a pause"); await key("KeyP");
+  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector("#iy-flash")).opacity) === 0, { timeout: 10000 });
+
+  // The other side wins the match. The result comes 2.5 s later: not during a pause, and not when the player has left.
+  const lose = async () => {
+    if (await page.evaluate(() => __iy.state.phase === "freeze")) await page.evaluate(() => __iy.skipFreeze());
+    await page.waitForFunction(() => __iy.state.phase === "live", { timeout: 20000 }); if (await paused()) await key("KeyP");
+    await page.evaluate(() => { __iy.state.score.defend = __iy.state.score.attack = 0; __iy.state.score.defend = 6; __iy.skipFreeze(); });
+    await page.waitForFunction(() => __iy.state.phase === "finished", { timeout: 20000 });
+  };
+  const counted = () => page.evaluate(() => JSON.parse(localStorage.getItem("high-noon-profile"))?.modes?.["arena-skirmish"]?.played ?? 0);
+  const matches = await counted();
+  await lose(); await key("KeyP"); await sleep(4000);
+  assert(await paused() && !await shown("#iy-board") && await shown("#iy-banner"), "the end of the match waits for the player");
+  await page.evaluate(() => document.querySelector("#iy-resume").click()); assert.equal(await paused(), false);
+  await page.waitForFunction(() => !document.querySelector("#iy-board").hidden, { timeout: 15000 });
+  assert.equal(await counted(), matches + 1, "the match counts once");
+  await page.evaluate(() => document.querySelector("#iy-again").click()); await lose();
+  await page.evaluate(() => { document.querySelector("#iy-quit").click(); document.querySelector("#iy-play").click(); });
+  assert.equal(await shown("#iy-banner"), false, "a new match starts without the old banner"); await sleep(4000);
+  assert(await page.evaluate(() => __iy.state.playing) && !await shown("#iy-board"), "the result of the old match doesn't end the new one");
+  assert.equal(await counted(), matches + 2, "a match counts when the player leaves right after it");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
