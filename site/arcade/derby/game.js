@@ -1,7 +1,7 @@
 // Dust Devil Derby: a 2-4 rider horse race, three laps round a desert track, online by room code.
 // Spur for a burst (it costs stamina), stay off the sand, mind the hay bales and the mud on the bends.
 // The authority server owns positions, laps and the finish order; this page predicts your own horse.
-import { boot, makeInput, makeCanvas, loop, sfx, rand, coarse } from '../kit.js';
+import { boot, makeInput, makeCanvas, loop, sfx, rand, coarse, onAway } from '../kit.js';
 import { D, TRACK, N, FIN, HAY, MUD, BOUNDS, move, nearest, unpackH, newHorse } from '../mp/derby-sim.js';
 import { lobby, COLORS } from '../mp/net.js';
 
@@ -79,6 +79,8 @@ cv.addEventListener('pointermove', e => {
 });
 const up = e => { if (e.pointerType === 'mouse') { if (e.button !== 2) T.mouseDown = false; return; } if (T.stick?.id === e.pointerId) T.stick = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+// no steps are made in a hidden tab, and the server repeats the last one until the next: make that one letting go
+onAway(() => { T.stick = null; T.mouseDown = false; if (document.hidden && G.state === 'play' && G.net) { G.net.input([0, 0, 0]); G.net.flush(); } });
 
 /* ---------------------------------------------------------------- update */
 function update(dt, first) {
@@ -113,8 +115,7 @@ function update(dt, first) {
   const spur = first && (input.pressed('spur') || T.spur) || (G.autopilot && first && me && me.stam > .9);
   if (first) T.spur = false;
   const row = [Math.round(mx * 100) / 100, Math.round(my * 100) / 100, spur ? 1 : 0];
-  G.net.input(row);
-  if (me && G.count <= 0) {
+  if (G.net.input(row) && me && G.count <= 0) {
     const was = me.bt;
     move(me, decode(row), dt, true);
     if (me.bt > 0 && was <= 0) { sfx.noise(.07, .45, 3800, 2, 'highpass'); sfx.noise(.05, .3, 2400, 2, 'bandpass', .06); }
@@ -306,7 +307,8 @@ function hud(c) {
   }
   c.textAlign = 'center';
   if (G.state === 'play' && G.count > 0) big(c, G.count > 3 ? 'Ready' : String(Math.ceil(G.count)), W / 2, H / 2 - 40, 110);
-  if (G.banner) big(c, G.banner.text, W / 2, H / 2 - 90, G.state === 'over' ? 60 : 48, G.banner.short ? Math.min(1, (1.5 - G.banner.t) * 3) : 1);
+  if (G.state === 'play' && G.net?.waiting) big(c, 'Waiting for the connection', W / 2, H / 2 - 90, 44);
+  else if (G.banner) big(c, G.banner.text, W / 2, H / 2 - 90, G.state === 'over' ? 60 : 48, G.banner.short ? Math.min(1, (1.5 - G.banner.t) * 3) : 1);
   if (m.after > 0 && G.me && !G.me.fin) { c.font = '500 14px "Geist Mono", monospace'; c.fillStyle = '#2a160b'; c.fillText(`Race closes in ${Math.ceil(m.after)}`, W / 2, 130); }
   if (G.net?.ping != null) { c.textAlign = 'right'; c.font = '500 10px "Geist Mono", monospace'; c.fillStyle = 'rgba(40,24,14,.7)'; c.fillText(`${G.net.ping} ms`, W - 12, H - 8); }
 }
