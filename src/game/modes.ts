@@ -364,7 +364,7 @@ export function createModes(ctx: ModeCtx) {
       // killcam when you die to someone else
       if (victim === me && killer !== me && !finished && active !== "duel") {
         const len = ffa() ? DM.respawn - 250 : 4000;
-        setTimeout(() => { if (!me.alive && ctx.playing() && kc.startKillcam(clock.now(), killer, victim, len)) { ctx.chars.hidden = true; kcEl.querySelector("#iy-kc-name")!.textContent = `${killer.name} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`; } }, 350);
+        clock.after(350, () => { if (!me.alive && ctx.playing() && kc.startKillcam(clock.now(), killer, victim, len)) { ctx.chars.hidden = true; kcEl.querySelector("#iy-kc-name")!.textContent = `${killer.name} · ${weapons[weapon].name}${head ? " · HEADSHOT" : ""}`; } });
       }
     },
     /** [modes] round-end banner: add the replay button */
