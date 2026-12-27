@@ -1,6 +1,7 @@
 // Iron Yard: a paused match stands still, the clock too, and goes on properly afterwards. It pauses by itself when another
 // tab or app is in front and when the graphics driver restarts and takes the 3D picture away.
 // Messages and the white of a flash grenade wait too, and what is left of a finished match doesn't reach the next one.
+// Turning a phone or resizing the window doesn't end the match.
 // Usage: node tests/pause.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -59,6 +60,12 @@ try {
   let lost = await passes(async () => { await key("KeyP"); assert(await paused()); await sleep(9000); await key("KeyP"); });
   assert(lost <= 3, `the round goes on after a pause of 9 s, ${lost} s of it are gone`);
   assert.equal(await paused(), false);
+
+  // a phone is turned, or the window gets wider and narrower again: the same match goes on
+  const mark = () => page.evaluate(() => { const hud = document.querySelector("#iy-hud"), was = !!hud.marked; hud.marked = true; return was && !hud.hidden && document.querySelector("#iy-menu").hidden; });
+  await mark();
+  for (const width of [720, 640]) { await page.setViewport({ width, height: 360 }); await drawn(); assert(await mark(), `the match is gone when the window is ${width} pixels wide`); }
+  if (await paused()) await key("KeyP");
 
   // everything that is timed still works after the pause
   const full = await page.evaluate(() => Number(document.querySelector("#iy-ammo").textContent));
