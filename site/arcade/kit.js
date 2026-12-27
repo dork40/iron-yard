@@ -159,6 +159,12 @@ export function makeInput(keys, padMap) {
   return input;
 }
 
+// Another tab, window or app in front: whoever lets go of a mouse button or finger there, the game never hears of it.
+export function onAway(fn) {
+  addEventListener('blur', fn);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) fn(); });
+}
+
 /* ------------------------------------------------------------------ canvas + loop */
 // fit(): logical size where the shorter side stays readable; returns {W,H,scale}
 // size may be [w, h] or a function returning it (to pick a different framing in portrait)

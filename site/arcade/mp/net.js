@@ -31,6 +31,10 @@ async function pickServer(onWait) {
   throw new Error('no server');
 }
 
+// Steps the server hasn't answered yet, 1.5 s at most. More would arrive all at once after a gap in the connection,
+// and the server throws out whoever sends more than 90 messages in a second.
+const UNANSWERED = 90;
+
 /* ------------------------------------------------------------------ net session */
 export class Net {
   constructor(game, handlers) { this.game = game; this.h = handlers; this.ws = null; this.seq = 0; this.pending = []; this.out = []; this.ping = null; this.snaps = []; this.you = 0; }
@@ -40,7 +44,7 @@ export class Net {
       const ws = new WebSocket(server.url.replace(/^http/, 'ws') + '/v1/arcade'); this.ws = ws;
       let opened = false;
       const t = setTimeout(() => { if (!opened) { try { ws.close(); } catch { } rej(new Error('timeout')); } }, 25_000);
-      ws.onopen = () => { opened = true; clearTimeout(t); res(); this.pinger = setInterval(() => this.send({ t: 'ping', c: performance.now() }), 2000); };
+      ws.onopen = () => { opened = true; clearTimeout(t); res(); this.pinger = setInterval(() => { if (!this.asked) this.send({ t: 'ping', c: this.asked = performance.now() }); }, 2000); };
       ws.onerror = () => { if (!opened) { clearTimeout(t); rej(new Error('socket')); } };
       ws.onclose = e => { clearInterval(this.pinger); if (opened && !this.closing) this.h.lost?.(e.reason || ''); };
       ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; } this.recv(m); };
@@ -49,7 +53,7 @@ export class Net {
   send(m) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
   close() { this.closing = true; try { this.send({ t: 'leave' }); this.ws?.close(); } catch { } clearInterval(this.pinger); }
   recv(m) {
-    if (m.t === 'pong') { this.ping = Math.round(performance.now() - m.c); return; }
+    if (m.t === 'pong') { this.asked = 0; this.ping = Math.round(performance.now() - m.c); return; }
     if (m.t === 'snap') {
       while (this.pending.length && this.pending[0][0] <= m.ack) this.pending.shift();
       m.at = performance.now(); this.snaps.push(m); if (this.snaps.length > 30) this.snaps.shift();
@@ -59,10 +63,12 @@ export class Net {
     if (m.t === 'room') this.you = m.you;
     this.h[m.t]?.(m);
   }
-  // one input row per 60 Hz step; sent in pairs (30 messages/s)
+  // the connection has a gap: steps don't count until the server answers again
+  get waiting() { return this.pending.length >= UNANSWERED; }
+  // one input row per 60 Hz step; sent in pairs (30 messages/s). 0 if it can't be sent now
   input(row) {
+    if (this.waiting) return 0;
     const s = ++this.seq; this.pending.push([s, row]); this.out.push(row);
-    if (this.pending.length > 240) this.pending.shift();
     if (this.out.length >= 2) this.flush();
     return s;
   }

@@ -1,7 +1,7 @@
 // Bottle Brawl: 2-4 players in the Copper Pot saloon, online by room code. Throw bottles, dodge-roll through
 // them, shove with a roll, grab the whiskey for a heart. Most knockouts in two minutes (or first to 7) wins.
 // The authority server runs the match; this page predicts your own moves and draws everyone else 100 ms behind.
-import { boot, makeInput, makeCanvas, loop, sfx, rand, clamp, coarse } from '../kit.js';
+import { boot, makeInput, makeCanvas, loop, sfx, rand, clamp, coarse, onAway } from '../kit.js';
 import { B, CIRCLES, BOXES, move, unpackP } from '../mp/brawl-sim.js';
 import { lobby, COLORS } from '../mp/net.js';
 
@@ -125,6 +125,8 @@ const lift = e => {
   if (T.aim?.id === e.pointerId) { if (T.aim.dragged) G.touchAim = Math.atan2(...sdir(T.aim.x - T.aim.x0, T.aim.y - T.aim.y0).reverse()); else G.touchAim = null; T.aim = null; T.fire = true; }
 };
 cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
+// no steps are made in a hidden tab, and the server repeats the last one until the next: make that one standing still
+onAway(() => { T.move = T.aim = null; if (document.hidden && G.state === 'play' && G.net) { G.net.input([0, 0, G.aim, 0, 0]); G.net.flush(); } });
 
 // nearest rival roughly where you're facing (keyboard / pad / touch get a little help, mouse aims raw)
 function assist(a, cone = .45) {
@@ -172,8 +174,7 @@ function update(dt, first) {
   if (first) { T.fire = T.dash = false; }
   const playing = G.count <= 0 && me && me.ko <= 0;
   const row = [Math.round(mx * 100) / 100, Math.round(my * 100) / 100, Math.round(G.aim * 1000) / 1000, fire && playing ? 1 : 0, dash && playing ? 1 : 0];
-  G.net.input(row);
-  if (me && G.count <= 0) {
+  if (G.net.input(row) && me && G.count <= 0) {
     const rolling = me.dt > 0;
     move(me, decode(row), dt);
     if (!rolling && me.dt > 0) sfx.noise(.22, .2, 700, 1, 'bandpass', 0, -400);
@@ -419,7 +420,8 @@ function hud(c) {
   // countdown + banners
   c.textAlign = 'center';
   if (G.state === 'play' && G.count > 0) bigText(c, String(Math.ceil(G.count)), W / 2, H / 2, 120);
-  if (G.banner) bigText(c, G.banner.text, W / 2, H / 2 - (G.state === 'over' ? 0 : 60), G.state === 'over' ? 64 : 46, G.banner.short ? Math.min(1, (1.4 - G.banner.t) * 3) : 1);
+  if (G.state === 'play' && G.net?.waiting) bigText(c, 'Waiting for the connection', W / 2, H / 2 - 60, 46);
+  else if (G.banner) bigText(c, G.banner.text, W / 2, H / 2 - (G.state === 'over' ? 0 : 60), G.state === 'over' ? 64 : 46, G.banner.short ? Math.min(1, (1.4 - G.banner.t) * 3) : 1);
   if (G.net) { c.textAlign = 'left'; c.font = '500 10px "Geist Mono", monospace'; c.fillStyle = '#8d7357'; c.fillText(G.net.ping == null ? '' : `${G.net.ping} ms`, W - 60, H - 10); }
 }
 function bigText(c, t, x, y, size, alpha = 1) {
