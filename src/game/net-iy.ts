@@ -37,6 +37,8 @@ export type Region = { id: string; name: string; url: string; prefix?: string };
 const PROFILE_KEY = "high-noon-profile", NAME_KEY = "iron-yard-online-name", REGION_KEY = "iron-yard-region", BOTS_KEY = "iron-yard-online-bots";
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]!);
 const SNAP_MS = 1000 / IY_SNAP_HZ, INPUT_MS = 1000 / IY_INPUT_HZ;
+/** Without a word from the server for this long, it has given the seat away (after 20 to 40 s). The browser alone may take many minutes to notice. */
+const GONE_MS = 42_000;
 const SKILLS: [BotSkillId, string][] = [["rookie", "Rookie"], ["standard", "Standard"], ["veteran", "Veteran"], ["elite", "Elite"]];
 const RENDER_US_WEST = "https://high-noon-authority-us-west.onrender.com", RENDER_EU = "https://high-noon-authority-eu-central.onrender.com";
 
@@ -92,7 +94,7 @@ export class NetIy {
   private regions = iyRegions(); private region?: Region = this.regions[0]; private regionPref = store.get(REGION_KEY) ?? "auto";
   private regionPing = new Map<string, number>(); private probing = false;
   // clock + interpolation
-  private clock = new ClockSync(16); private pingTimer = 0; private lagMean = 0; private lagJit = 0; private lagN = 0; private interpDelay = 120; private lastSt = 0; private drawnVt = 0;
+  private clock = new ClockSync(16); private pingTimer = 0; private asked = 0; private heard = 0; private lagMean = 0; private lagJit = 0; private lagN = 0; private interpDelay = 120; private lastSt = 0; private drawnVt = 0;
   // prediction / reconciliation
   private seq = 0; private inputT0 = 0; private hist = new Map<number, [number, number, number]>(); private spawnSeq = 0; private refused = 0; private refusedFrom = 0; private refusedAt = 0;
   private corr = new THREE.Vector3(); private pings = new Map<number, number>(); private sentBotsFor = "";
@@ -227,20 +229,26 @@ export class NetIy {
       this.render();
     };
     ws.onmessage = e => { try { this.onMessage(JSON.parse(String(e.data)) as ServerMsg); } catch { /* ignore malformed */ } };
-    ws.onclose = ev => {
-      clearTimeout(giveUp); if (this.ws !== ws) return; this.ws = undefined; clearTimeout(this.pingTimer);
-      if (ev.code === 1008) { this.error = "This copy of the game isn't allowed on the game server. Play at gobbagoosh.com."; this.status = "offline"; this.room = undefined; this.render(); return; }
-      const wasPlaying = this.active; this.room = undefined;
-      if (wasPlaying) { this.active = false; this.ctx.quit(); this.error = "Connection to the server was lost."; this.panel.hidden = false; }
-      this.status = "offline";
-      if (!this.panel.hidden) { clearTimeout(this.wakeTimer); this.status = "waking"; this.wakeTimer = window.setTimeout(() => this.connect(), Math.min(5000, 800 + this.attempts * 700)); }
-      this.render();
-    };
+    ws.onclose = ev => this.closed(ws, ev.code, giveUp);
+  }
+  private closed(ws: WebSocket, code = 0, giveUp = 0) {
+    clearTimeout(giveUp); if (this.ws !== ws) return; this.ws = undefined; clearTimeout(this.pingTimer);
+    if (code === 1008) { this.error = "This copy of the game isn't allowed on the game server. Play at gobbagoosh.com."; this.status = "offline"; this.room = undefined; this.render(); return; }
+    const wasPlaying = this.active; this.room = undefined;
+    if (wasPlaying) { this.active = false; this.ctx.quit(); this.error = "Connection to the server was lost."; this.panel.hidden = false; }
+    this.status = "offline";
+    if (!this.panel.hidden) { clearTimeout(this.wakeTimer); this.status = "waking"; this.wakeTimer = window.setTimeout(() => this.connect(), Math.min(5000, 800 + this.attempts * 700)); }
+    this.render();
   }
   /** NTP-style sync: fast burst on connect, then once a second (also feeds the scoreboard ping). */
   private startPings() {
-    clearTimeout(this.pingTimer); let n = 0;
-    const tick = () => { if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return; this.send({ t: "ping", c: performance.now(), ...(this.clock.count ? { r: Math.round(this.clock.rtt) } : {}) }); this.pingTimer = window.setTimeout(tick, ++n < 10 ? 120 : 1000); };
+    clearTimeout(this.pingTimer); let n = 0, looked = performance.now(); this.asked = 0;
+    const tick = () => {
+      const ws = this.ws, now = performance.now(), slept = now - looked > 5000; looked = now; // after a sleep, answers may still be waiting to be read
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (this.asked && !slept && now - Math.max(this.asked, this.heard) > GONE_MS) { ws.close(); return this.closed(ws); }
+      this.asked ||= now; this.send({ t: "ping", c: performance.now(), ...(this.clock.count ? { r: Math.round(this.clock.rtt) } : {}) }); this.pingTimer = window.setTimeout(tick, ++n < 10 ? 120 : 1000);
+    };
     tick();
   }
   send(m: ClientMsg) { if (this.ws?.readyState === WebSocket.OPEN) { this.ws.send(JSON.stringify(m)); return; } if (m.t === "create" || m.t === "join") { this.error = "Still connecting to the server, try again in a moment."; this.render(); this.connect(); } }
@@ -252,7 +260,8 @@ export class NetIy {
   pingOf(id: number) { return id === this.you && this.clock.count ? Math.round(this.clock.rtt) : this.pings.get(id); }
 
   private onMessage(m: ServerMsg) {
-    if (m.t === "pong") { const now = performance.now(); this.clock.add(m.c, m.s, now); if (this.region) this.regionPing.set(this.region.id, this.clock.rtt); return; }
+    this.heard = performance.now();
+    if (m.t === "pong") { const now = this.heard; this.asked = 0; this.clock.add(m.c, m.s, now); if (this.region) this.regionPing.set(this.region.id, this.clock.rtt); return; }
     if (m.t === "room") {
       const fresh = this.room?.code !== m.code; this.room = m; this.you = m.you;
       // the host's last bot setup carries over to every new room they create

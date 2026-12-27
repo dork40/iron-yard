@@ -1,6 +1,6 @@
 // Iron Yard online, against the real game server on this computer: the server takes the player's movement from the
 // first step on, also when the match was slow to start, and again after a gap in the connection. Keys that were held while
-// switching to another tab are let go.
+// switching to another tab are let go. Who has lost his connection for good is told so.
 // Usage: npm ci --prefix server && npm run build --prefix server && node tests/online.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -74,6 +74,11 @@ try {
   await elsewhere(["KeyD", "Tab"]); assert(!await shown("#iy-board"), "the scoreboard closes with its key"); await stands("scoreboard"); for (const key of ["KeyD", "Tab"]) await page.keyboard.up(key);
   if (!await shown("#iy-pause")) await page.keyboard.press("KeyP");
   await elsewhere(["KeyD"]); await stands("pause menu"); await page.keyboard.up("KeyD");
+
+  // the connection is gone without a word (Wi-Fi out of reach): the server gives the seat away after 20 to 40 s
+  await unpause(); line.hold(); await sleep(30000); assert(await page.evaluate(() => __iyNet.state.active), "he may still come back after 30 s");
+  await page.waitForFunction(() => !document.querySelector("#iy-online").hidden && /Connection to the server was lost/.test(document.querySelector("#iy-online").textContent), { timeout: 25000 }).catch(() => assert.fail("nobody told the player that he is out of the match"));
+  line.release(); await page.waitForFunction(() => __iyNet.state.status === "online", { timeout: 30000 }); // back in the lobby by itself
   assert.deepEqual(errors, []);
 } finally {
   await browser.close(); line.close(); server.close();
