@@ -39,6 +39,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt
 const SNAP_MS = 1000 / IY_SNAP_HZ, INPUT_MS = 1000 / IY_INPUT_HZ;
 /** Without a word from the server for this long, it has given the seat away (after 20 to 40 s). The browser alone may take many minutes to notice. */
 const GONE_MS = 42_000;
+/** After this long without a word (it sends 20 pictures of the match a second) the player is told that the game is waiting. Shorter hiccups are normal. */
+const QUIET_MS = 1500;
 const SKILLS: [BotSkillId, string][] = [["rookie", "Rookie"], ["standard", "Standard"], ["veteran", "Veteran"], ["elite", "Elite"]];
 const RENDER_US_WEST = "https://high-noon-authority-us-west.onrender.com", RENDER_EU = "https://high-noon-authority-eu-central.onrender.com";
 
@@ -98,12 +100,13 @@ export class NetIy {
   // prediction / reconciliation
   private seq = 0; private inputT0 = 0; private hist = new Map<number, [number, number, number]>(); private spawnSeq = 0; private refused = 0; private refusedFrom = 0; private refusedAt = 0;
   private corr = new THREE.Vector3(); private pings = new Map<number, number>(); private sentBotsFor = "";
-  private hud?: HTMLElement;
+  private hud?: HTMLElement; private wait: HTMLElement; private quiet = 0; private quietFrom = 0; private ticked = 0;
   stats = { snaps: 0, events: 0, kills: [] as string[], lastPhase: "", fixes: 0, hits: 0, corrSum: 0, corrMax: 0, predN: 0, predSum: 0, predMax: 0 };
 
   constructor(private ctx: NetCtx) {
     const root = ctx.root;
     if (!root.querySelector("#iy-net-style")) { const st = document.createElement("style"); st.id = "iy-net-style"; st.textContent = CSS; root.append(st); }
+    this.wait = root.querySelector<HTMLElement>("#iy-wait")!;
     this.panel = document.createElement("div"); this.panel.className = "iy-panel iy-online"; this.panel.id = "iy-online"; this.panel.hidden = true; root.append(this.panel);
     const actions = root.querySelector("#iy-menu .iy-actions");
     if (actions && !root.querySelector("#iy-online-open")) {
@@ -252,7 +255,7 @@ export class NetIy {
     tick();
   }
   send(m: ClientMsg) { if (this.ws?.readyState === WebSocket.OPEN) { this.ws.send(JSON.stringify(m)); return; } if (m.t === "create" || m.t === "join") { this.error = "Still connecting to the server, try again in a moment."; this.render(); this.connect(); } }
-  leave() { if (this.active) { this.active = false; this.send({ t: "leave" }); this.room = undefined; } this.hud?.remove(); this.hud = undefined; }
+  leave() { if (this.active) { this.active = false; this.send({ t: "leave" }); this.room = undefined; } this.hud?.remove(); this.hud = undefined; this.wait.hidden = true; }
   /** server clock now, in ms */
   serverNow(now = performance.now()) { return now + this.clock.offset; }
   /** server time of the world currently drawn for remote actors (what the player is aiming at) */
@@ -306,6 +309,9 @@ export class NetIy {
 
   // ── per frame (online match) ──
   tick(now: number) {
+    // how long the server has been silent. A slow picture or another tab in front counts for little: its messages may still be waiting to be read
+    const t = performance.now(); this.quiet = this.heard === this.quietFrom ? this.quiet + Math.min(250, t - this.ticked) : 0; this.quietFrom = this.heard; this.ticked = t;
+    this.wait.hidden = this.quiet < QUIET_MS;
     for (const q of this.queue.splice(0)) this.apply(q.s, q.at);
     const me = this.ctx.me();
     // adaptive interpolation delay: one-way lag + one snapshot interval + 2x jitter; eased so time never jumps
