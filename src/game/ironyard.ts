@@ -70,6 +70,7 @@ export function arenaView() {
     <div class="iy-bottom-r"><div class="iy-gun" id="iy-gun">K-12 WARDEN</div><div class="iy-ammo"><b id="iy-ammo">12</b><span id="iy-reserve">/ 24</span></div><div class="iy-slots" id="iy-slots"></div></div>
     <div class="iy-bomb" id="iy-bomb" hidden>◉ BOMB</div>
     <div class="iy-scope" id="iy-scope" hidden></div>
+    <div class="iy-wait" id="iy-wait" hidden>WAITING FOR THE CONNECTION</div>
     <div class="iy-flash" id="iy-flash"></div>
     <div class="iy-spec" id="iy-spec" hidden></div>
     <div class="iy-takeover" id="iy-takeover" hidden></div>

@@ -45,6 +45,7 @@
 .iy-clock small { font-size: 9px; letter-spacing: .2em; color: var(--iy-dim); }
 .iy-alive { display: flex; gap: 18px; } .iy-alive div { display: flex; gap: 3px; }
 .iy-alive i { width: 9px; height: 13px; background: currentColor; border-radius: 1px; } .iy-alive i.x { opacity: .22; }
+.iy-wait { position: absolute; top: 94px; left: 50%; transform: translateX(-50%); padding: 5px 12px; background: var(--iy-bg); border: 1px solid rgba(255,204,51,.4); border-radius: 3px; color: #ffcc33; font-size: 12px; font-weight: 700; letter-spacing: .14em; white-space: nowrap; }
 .iy-radar { position: absolute; top: 12px; left: 12px; width: 220px; height: 220px; border-radius: 4px; }
 .iy-feed { position: absolute; top: 88px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .iy-kill { display: flex; gap: 8px; align-items: center; padding: 5px 10px; background: var(--iy-bg); border: 1px solid var(--iy-line); border-radius: 3px; font-size: 13px; animation: iy-in .18s ease-out; }

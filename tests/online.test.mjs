@@ -1,6 +1,6 @@
 // Iron Yard online, against the real game server on this computer: the server takes the player's movement from the
 // first step on, also when the match was slow to start, and again after a gap in the connection. Keys that were held while
-// switching to another tab are let go. Who has lost his connection for good is told so.
+// switching to another tab are let go. A gap in the connection is shown while it lasts. Who has lost his connection for good is told so.
 // Usage: npm ci --prefix server && npm run build --prefix server && node tests/online.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -53,9 +53,17 @@ try {
   };
   await walk("at the start", "KeyA");
 
-  line.hold(); await sleep(2000); line.release();
-  for (let n = -1, i = 0; n !== await refused() && i < 8; i++) { n = await refused(); await sleep(3000); } // it takes a few seconds
+  const settle = async () => { for (let n = -1, i = 0; n !== await refused() && i < 8; i++) { n = await refused(); await sleep(3000); } }; // it takes a few seconds
+  line.hold(); await sleep(2000); line.release(); await settle();
   await walk("after two seconds without a connection", "KeyD"); // back again: he starts anywhere, and further on there may be a wall
+
+  // a short hiccup is nobody's business, a longer gap is shown until the server answers again
+  const waiting = () => page.evaluate(() => { const el = document.querySelector("#iy-wait"); return !!el && !el.hidden && !!el.offsetWidth && /waiting for the connection/i.test(el.textContent); });
+  await unpause(); assert(!await waiting(), "the connection is fine, there is nothing to wait for");
+  line.hold(); for (let i = 0; i < 7; i++) { await sleep(100); assert(!await waiting(), "0.7 s without an answer is not worth a message"); } line.release(); await sleep(1000);
+  line.hold(); for (let i = 0; i < 100 && !await waiting(); i++) await sleep(100); assert(await waiting(), "nobody told the player why everybody stands still");
+  line.release(); await page.waitForFunction(() => document.querySelector("#iy-wait").hidden, { timeout: 5000 }).catch(() => assert.fail("the server answers again, but the game still says that it waits"));
+  await settle();
 
   // hold keys, let go of them in another tab, come back
   const elsewhere = async keys => {
@@ -76,8 +84,9 @@ try {
   await elsewhere(["KeyD"]); await stands("pause menu"); await page.keyboard.up("KeyD");
 
   // the connection is gone without a word (Wi-Fi out of reach): the server gives the seat away after 20 to 40 s
-  await unpause(); line.hold(); await sleep(30000); assert(await page.evaluate(() => __iyNet.state.active), "he may still come back after 30 s");
+  await unpause(); line.hold(); await sleep(30000); assert(await page.evaluate(() => __iyNet.state.active), "he may still come back after 30 s"); assert(await waiting(), "and sees that the game waits");
   await page.waitForFunction(() => !document.querySelector("#iy-online").hidden && /Connection to the server was lost/.test(document.querySelector("#iy-online").textContent), { timeout: 25000 }).catch(() => assert.fail("nobody told the player that he is out of the match"));
+  assert(await page.evaluate(() => document.querySelector("#iy-wait").hidden), "out of the match there is nothing to wait for, the next one may be against bots");
   line.release(); await page.waitForFunction(() => __iyNet.state.status === "online", { timeout: 30000 }); // back in the lobby by itself
   assert.deepEqual(errors, []);
 } finally {
