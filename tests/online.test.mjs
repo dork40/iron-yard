@@ -44,18 +44,18 @@ try {
   const unpause = async () => { for (let quiet = 0; quiet < 5; await sleep(100)) if (await page.evaluate(() => !document.querySelector("#iy-pause").hidden)) { quiet = 0; await page.click("#iy-resume"); } else quiet++; };
   assert(await refused() <= 1, `the server takes the player's position from the start on, but it was refused ${await refused()} times`);
 
-  const walk = async when => {
+  const walk = async (when, key) => {
     await unpause(); const [x, , z] = (await me()).pos, before = await refused(), away = m => Math.hypot(m.pos[0] - x, m.pos[2] - z);
-    await page.keyboard.down("KeyA"); await page.waitForFunction((x, z) => { const [a, , b] = __iy.state.me.pos; return Math.hypot(a - x, b - z) > 1; }, { timeout: 15000 }, x, z); await page.keyboard.up("KeyA");
+    await page.keyboard.down(key); await page.waitForFunction((x, z) => { const [a, , b] = __iy.state.me.pos; return Math.hypot(a - x, b - z) > 1; }, { timeout: 15000 }, x, z); await page.keyboard.up(key);
     await sleep(1500); const to = await me(); assert(to.alive);
     assert.equal(await refused(), before, `${when}: the server takes every step`);
     assert(away(to) > .9, `${when}: the player stays where he went`);
   };
-  await walk("at the start");
+  await walk("at the start", "KeyA");
 
   line.hold(); await sleep(2000); line.release();
   for (let n = -1, i = 0; n !== await refused() && i < 8; i++) { n = await refused(); await sleep(3000); } // it takes a few seconds
-  await walk("after two seconds without a connection");
+  await walk("after two seconds without a connection", "KeyD"); // back again: he starts anywhere, and further on there may be a wall
 
   // hold keys, let go of them in another tab, come back
   const elsewhere = async keys => {
