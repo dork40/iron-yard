@@ -1628,7 +1628,7 @@ root.addEventListener("click", event => {
   if (choice) pickWord(choice.dataset.wordChoice!);
 });
 document.addEventListener("keydown", event => { if (event.code === "Escape" && page !== "game" && page !== "home" && document.activeElement?.tagName !== "INPUT") goBack(); });
-mobileViewport.addEventListener("change", () => { if (page === "game") render(); });
+mobileViewport.addEventListener("change", () => { if (page === "game" && mode !== "arena-skirmish") render(); }); // Iron Yard fits itself to the window; built anew, its match would be gone
 document.addEventListener("fullscreenchange", updateFullscreenToggle);
 
 // ---------- Site features: daily, leaderboards, accounts, install, clips, Iron Yard events ----------
