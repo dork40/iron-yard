@@ -1,5 +1,6 @@
 // The online arcade games against the real game server on this computer: a gap in the connection doesn't throw the
-// player out, and keys or mouse buttons held while switching to another tab are let go, for the server too.
+// player out, keys or mouse buttons held while switching to another tab are let go, for the server too, and who has lost
+// his connection for good is told so.
 // Usage: npm ci --prefix server && npm run build --prefix server && node tests/arcade-online.test.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -47,7 +48,15 @@ try {
       await page.bringToFront(); await other.close(); await stands(`${how} held, back again`);
       if (how === "key") await page.keyboard.up(game === "brawl" ? "KeyW" : key); else await page.mouse.up();
     }
-    assert.equal((await now()).error, ""); assert.deepEqual(errors, []);
+    assert.equal((await now()).error, "");
+
+    // the connection is gone without a word (Wi-Fi out of reach): the server gives the seat away after 20 to 40 s. Both games share this part
+    if (game === "brawl") {
+      line.hold(); await sleep(30000); assert.equal((await now()).error, "", "he may still come back after 30 s");
+      await page.waitForFunction(() => /Lost the connection/.test(document.querySelector(".mp-error")?.textContent) && !document.querySelector(".mp").hidden, { timeout: 25000 }).catch(() => assert.fail("nobody told the player that he is out of the match"));
+      line.release(); await page.click("#mp-create"); await page.waitForSelector("#mp-start", { timeout: 15000 }); // and he can open a new room
+    }
+    assert.deepEqual(errors, []);
     await page.close();
   }
 } finally { await browser.close(); line.close(); site.close(); }

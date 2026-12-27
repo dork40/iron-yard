@@ -34,25 +34,34 @@ async function pickServer(onWait) {
 // Steps the server hasn't answered yet, 1.5 s at most. More would arrive all at once after a gap in the connection,
 // and the server throws out whoever sends more than 90 messages in a second.
 const UNANSWERED = 90;
+// ms without a word from the server, after which it has given the seat away (it does that after 20 to 40 s). The
+// browser alone may take many minutes to notice that a connection is gone.
+const GONE = 42_000;
 
 /* ------------------------------------------------------------------ net session */
 export class Net {
-  constructor(game, handlers) { this.game = game; this.h = handlers; this.ws = null; this.seq = 0; this.pending = []; this.out = []; this.ping = null; this.snaps = []; this.you = 0; }
+  constructor(game, handlers) { this.game = game; this.h = handlers; this.ws = null; this.seq = 0; this.pending = []; this.out = []; this.ping = null; this.snaps = []; this.you = 0; this.asked = this.heard = 0; }
   async open(server) {
     this.server = server;
     return new Promise((res, rej) => {
       const ws = new WebSocket(server.url.replace(/^http/, 'ws') + '/v1/arcade'); this.ws = ws;
       let opened = false;
       const t = setTimeout(() => { if (!opened) { try { ws.close(); } catch { } rej(new Error('timeout')); } }, 25_000);
-      ws.onopen = () => { opened = true; clearTimeout(t); res(); this.pinger = setInterval(() => { if (!this.asked) this.send({ t: 'ping', c: this.asked = performance.now() }); }, 2000); };
+      ws.onopen = () => { opened = true; clearTimeout(t); res(); this.looked = performance.now(); this.pinger = setInterval(() => this.look(), 2000); };
       ws.onerror = () => { if (!opened) { clearTimeout(t); rej(new Error('socket')); } };
       ws.onclose = e => { clearInterval(this.pinger); if (opened && !this.closing) this.h.lost?.(e.reason || ''); };
       ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; } this.recv(m); };
     });
   }
+  look() {
+    const now = performance.now(), slept = now - this.looked > 5000; this.looked = now; // after a sleep, answers may still be waiting to be read
+    if (!this.asked) this.send({ t: 'ping', c: this.asked = now });
+    else if (!slept && now - Math.max(this.asked, this.heard) > GONE) { this.close(); this.h.lost?.(''); }
+  }
   send(m) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
   close() { this.closing = true; try { this.send({ t: 'leave' }); this.ws?.close(); } catch { } clearInterval(this.pinger); }
   recv(m) {
+    this.heard = performance.now();
     if (m.t === 'pong') { this.asked = 0; this.ping = Math.round(performance.now() - m.c); return; }
     if (m.t === 'snap') {
       while (this.pending.length && this.pending[0][0] <= m.ack) this.pending.shift();
