@@ -33,7 +33,9 @@ jobs:
       - name: Offline play and updates
         run: node tests/offline.test.mjs
       - name: The mouse in Iron Yard
-        run: xvfb-run -a node tests/mouse.test.mjs
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" node tests/mouse.test.mjs
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
