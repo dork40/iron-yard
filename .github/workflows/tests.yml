@@ -19,10 +19,33 @@ jobs:
       - run: npm run build
       - run: npm ci --no-audit --no-fund --prefix server && npm run build --prefix server   # for the online test
       - run: npm test                 # with the Chrome that is on the runner
-      - name: Offline play and updates in Firefox
-        run: FIREFOX="$(command -v firefox)" node tests/offline.test.mjs
-      - name: The mouse in Iron Yard in Firefox
-        run: FIREFOX="$(command -v firefox)" xvfb-run -a node tests/mouse.test.mjs   # headless too, the display is only for WebGL
+  firefox:                           # headless too, the display is only for WebGL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: echo "FIREFOX=$(command -v firefox)" >> "$GITHUB_ENV"
+      - name: What Firefox says about WebGL
+        run: |
+          firefox --version; file "$(readlink -f "$(command -v firefox)")"; dpkg -l | grep -E 'mesa|libgl|libegl|libgbm|xvfb' | awk '{print $2, $3}'
+          cat > webgl.mjs <<'EOF'
+          import puppeteer from "puppeteer-core";
+          for (const prefs of [{}, { "webgl.force-enabled": true }, { "webgl.force-enabled": true, "security.sandbox.content.level": 0 }, { "webgl.out-of-process": false }, { "webgl.force-enabled": true, "gfx.x11-egl.force-disabled": true }]) {
+            const browser = await puppeteer.launch({ browser: "firefox", executablePath: process.env.FIREFOX, extraPrefsFirefox: prefs }), page = await browser.newPage();
+            console.log(JSON.stringify(prefs), await page.evaluate(() => { const c = document.createElement("canvas"); let why = ""; c.addEventListener("webglcontextcreationerror", e => { why = e.statusMessage; }); const gl = c.getContext("webgl2"); return gl ? gl.getParameter(gl.RENDERER) : why; }));
+            await browser.close();
+          }
+          EOF
+          xvfb-run -a node webgl.mjs; echo "with software drawing asked for:"; LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" node webgl.mjs
+      - name: Offline play and updates
+        run: node tests/offline.test.mjs
+      - name: The mouse in Iron Yard
+        run: xvfb-run -a node tests/mouse.test.mjs
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
