@@ -1,6 +1,7 @@
 // Iron Yard: a paused match stands still, the clock too, and goes on properly afterwards. It pauses by itself when another
 // tab or app is in front and when the graphics driver restarts and takes the 3D picture away.
 // Messages and the white of a flash grenade wait too, and what is left of a finished match doesn't reach the next one.
+// The mouse: the browser reports late that it was released or captured; that neither pauses a new match nor takes the cursor from a menu.
 // Turning a phone or resizing the window doesn't end the match.
 // Usage: node tests/pause.test.mjs
 import assert from "node:assert/strict";
@@ -108,7 +109,26 @@ try {
   await page.waitForFunction(() => { if (getComputedStyle(document.querySelector("#iy-flash")).opacity < .5) return false; document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyP" })); return true; }, { timeout: 20000 });
   const blind = await white(); await sleep(4000);
   assert.equal(await white(), blind, "the white of the flash grenade doesn't wear off during a pause"); await key("KeyP");
-  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector("#iy-flash")).opacity) === 0, { timeout: 10000 });
+  await page.waitForFunction(() => Number(getComputedStyle(document.querySelector("#iy-flash")).opacity) === 0, { timeout: 10000 })
+    .catch(async () => assert.fail(`the white of the flash grenade wears off after the pause: ${JSON.stringify({ paused: await paused(), white: await white(), held: await page.evaluate(() => !!document.pointerLockElement), bangs: await page.evaluate(() => __iy.nadeLog.map(n => n.kind)) })}`));
+
+  // The browser captures and releases the mouse a moment after the game asked for it.
+  const held = () => page.evaluate(() => !!document.pointerLockElement);
+  const holds = what => page.waitForFunction(() => document.pointerLockElement && document.querySelector("#iy-pause").hidden, { timeout: 10000 }).catch(() => assert.fail(`the mouse isn't captured ${what}`));
+  if (await paused()) await page.click("#iy-resume"); else if (!await held()) await page.mouse.click(320, 180);
+  await holds("in a match");
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => { document.querySelector("#iy-quit").click(); document.querySelector("#iy-play").click(); }); await sleep(1000);
+    assert.equal(await paused(), false, "leaving a match and starting the next one at once doesn't pause the new one"); await holds("in the new match");
+  }
+  for (let i = 0; i < 3; i++) await page.keyboard.press("KeyB"); await sleep(1000); // open, closed, open again
+  assert(await shown("#iy-buy")); assert.equal(await held(), false, "the buy menu has a cursor, however fast it was opened again");
+  await page.keyboard.press("KeyB"); await holds("after the buy menu");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("KeyP"); await sleep(1000);
+  assert(await paused()); assert.equal(await held(), false, "the pause menu has a cursor, however fast it was opened again");
+  await page.click("#iy-resume"); await holds("after RESUME");
+  await page.evaluate(() => document.exitPointerLock()); await sleep(1000); // not asked for by the game, like Esc
+  assert(await paused(), "the match is paused when the player takes the mouse back"); await page.click("#iy-resume"); await holds("after RESUME");
 
   // The other side wins the match. The result comes 2.5 s later: not during a pause, and not when the player has left.
   const lose = async () => {
