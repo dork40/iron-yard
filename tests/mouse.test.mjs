@@ -21,15 +21,16 @@ await new Promise(ok => server.once("listening", ok));
 
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 const firefox = process.env.FIREFOX, defaultViewport = { width: 640, height: 360 };
+// force-enabled: when a slow computer takes too long to answer Firefox's look at the graphics, it does without WebGL otherwise
 const browser = await puppeteer.launch(firefox
-  ? { browser: "firefox", executablePath: firefox, defaultViewport, args: ["--remote-allow-system-access"], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" } }
+  ? { browser: "firefox", executablePath: firefox, defaultViewport, extraPrefsFirefox: { "webgl.force-enabled": true }, args: ["--remote-allow-system-access"], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1", LIBGL_ALWAYS_SOFTWARE: "1" } }
   : { executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable", defaultViewport, args: ["--no-sandbox", "--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
   const page = await browser.newPage(), errors = []; page.on("pageerror", e => errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/games/`, { waitUntil: "load" });
   await page.evaluate(() => localStorage.setItem("iron-yard-options-v2", JSON.stringify({ map: "sandstone", teamSize: 1, length: "short" })));
   await page.waitForSelector("#home-iron-yard"); await page.evaluate(() => document.querySelector("#home-iron-yard").click());
-  await page.waitForSelector("#iy-play", { timeout: 20000 });
+  await page.waitForSelector("#iy-play", { timeout: 60000 }).catch(async () => assert.fail(`the Iron Yard menu doesn't open, on the screen: ${await page.evaluate(() => document.body.innerText)}`));
   const paused = () => page.evaluate(() => !document.querySelector("#iy-pause").hidden);
   const buying = () => page.evaluate(() => !document.querySelector("#iy-buy").hidden);
   const held = () => page.evaluate(() => !!document.pointerLockElement);
