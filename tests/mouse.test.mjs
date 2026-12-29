@@ -60,6 +60,8 @@ try {
     await holds("in the new match");
   }
 
+  // the game closes the buy menu when the round begins after 8 s: not in the middle of what follows
+  await page.evaluate(() => { __iy.god(); __iy.skipFreeze(); }); await page.waitForFunction(() => __iy.state.phase === "live", { timeout: 10000 });
   await thrice("KeyB"); await sleep(1000); // open, closed, open again
   assert(await buying()); assert.equal(await held(), false, "the buy menu has a cursor, however fast it was opened again");
   await page.keyboard.press("KeyB"); await holds("after the buy menu");
