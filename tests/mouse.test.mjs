@@ -29,7 +29,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/games/`, { waitUntil: "load" });
   await page.evaluate(() => localStorage.setItem("iron-yard-options-v2", JSON.stringify({ map: "sandstone", teamSize: 1, length: "short" })));
   await page.waitForSelector("#home-iron-yard"); await page.evaluate(() => document.querySelector("#home-iron-yard").click());
-  await page.waitForSelector("#iy-play", { timeout: 20000 });
+  await page.waitForSelector("#iy-play", { timeout: 20000 }).catch(async () => assert.fail(`the Iron Yard menu doesn't open, on the screen: ${await page.evaluate(() => document.body.innerText)}`));
   const paused = () => page.evaluate(() => !document.querySelector("#iy-pause").hidden);
   const buying = () => page.evaluate(() => !document.querySelector("#iy-buy").hidden);
   const held = () => page.evaluate(() => !!document.pointerLockElement);
