@@ -22,7 +22,7 @@ await new Promise(ok => server.once("listening", ok));
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 const firefox = process.env.FIREFOX, defaultViewport = { width: 640, height: 360 };
 const browser = await puppeteer.launch(firefox
-  ? { browser: "firefox", executablePath: firefox, defaultViewport, args: ["--remote-allow-system-access"], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" } }
+  ? { browser: "firefox", executablePath: firefox, defaultViewport, args: ["--remote-allow-system-access"], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1", LIBGL_ALWAYS_SOFTWARE: "1" } }
   : { executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable", defaultViewport, args: ["--no-sandbox", "--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
   const page = await browser.newPage(), errors = []; page.on("pageerror", e => errors.push(String(e)));
