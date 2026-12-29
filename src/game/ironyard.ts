@@ -533,7 +533,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // screen before. asking: the latest request it hasn't answered yet, 0 = none. refused: it said no, because the
   // player hadn't pressed anything for a while (Firefox ESR; Esc doesn't count there); the next key asks again.
   let asking = 0, requests = 0, refused = false;
-  const needsMouse = () => !touchDevice && playing && !paused && root.querySelector(".iy-panel:not([hidden], #iy-board)") === null;
+  const inPlay = () => playing && !paused && root.querySelector(".iy-panel:not([hidden], #iy-board)") === null; // no menu open
+  const needsMouse = () => !touchDevice && inPlay();
   const lockPointer = () => {
     if (!needsMouse() || !$("iy-board").hidden) return;
     const el = renderer.domElement as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
@@ -557,7 +558,10 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (refused && e.code !== "Escape") lockPointer();
     if (e.repeat) { keys.add(e.code); return; }
     keys.add(e.code);
-    if (e.code === "Escape") { if (!$("iy-radio").hidden) { radioClose(); return; } if (root.querySelector(".iy-buy:not([hidden])")) closePanel("iy-buy"); return; }
+    if (e.code === "Escape") { // only comes here while the mouse isn't captured; otherwise the browser releases it, see onLockChange
+      if (!$("iy-radio").hidden) radioClose(); else if (!$("iy-buy").hidden) closePanel("iy-buy"); else if (inPlay() && !ended) setPaused(true);
+      return;
+    }
     if (e.code === "KeyP") { setPaused(!paused); return; }
     if (paused) return;
     if (!$("iy-radio").hidden) { // radio menu open: number keys pick an order (CS-style), anything else closes it
@@ -1066,7 +1070,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     get orders() { return brains.map(b => b.order?.kind ?? null); },
     get state() { return { playing, phase: match?.phase, round: match?.round, score: match?.score, me: me && { alive: me.alive, hp: me.health, money: me.money, pos: me.body.pos.toArray(), team: me.team, gun: me.weapon.spec.id }, alive: actors.filter(a => a.alive).length, bots: brains.map(b => ({ team: b.actor.team, state: b.state, alive: b.actor.alive, pos: b.actor.body.pos.toArray().map(n => +n.toFixed(1)) })) }; },
     look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
-    buy: (id: WeaponId | Gear) => buy(me, id), start: startMatch, skipFreeze: () => { if (match) match.phaseEnds = clock.now(); },
+    buy: (id: WeaponId | Gear) => buy(me, id), start: startMatch, skipFreeze: () => { if (match) match.phaseEnds = clock.now(); }, resetBuyTime: () => { if (match) match.roundStarted = clock.now(); },
     fire: (v: boolean) => { fireHeld = v; firedThisPress = false; }, key: (code: string, down: boolean) => (down ? keys.add(code) : keys.delete(code)),
     teleport: (x: number, z: number, y = 0) => me.body.pos.set(x, y, z), god: () => { me.health = 99999; },
     surface: () => surfaceUnder(me), stepLog,
