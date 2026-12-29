@@ -90,6 +90,7 @@ try {
   await page.evaluate(() => { window.idle = true; }); await page.keyboard.press("Escape"); await sleep(500);
   assert.equal(await buying(), false); assert.equal(await paused(), false, "one Esc closes the buy menu and doesn't pause as well");
   await page.keyboard.press("KeyW"); await holds("with the next key, after the browser had refused it");
+  await page.evaluate(() => { __iy.resetBuyTime(); }); // the buy window may have closed by now
   await page.keyboard.press("KeyB"); await sleep(500);
   await page.evaluate(() => { window.idle = true; }); await page.keyboard.press("Escape"); await sleep(500); await page.keyboard.press("KeyB"); await sleep(1000);
   assert(await buying()); assert.equal(await held(), false, "the next key opens the buy menu again: it has a cursor");
