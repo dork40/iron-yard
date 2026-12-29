@@ -530,16 +530,17 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const look = (dx: number, dy: number, sens = settings.sensitivity) => { if (!playing || paused || !me.alive) return; const zoom = scopeLevel ? (weapons[me.weapon.spec.id].scope?.zoom[scopeLevel - 1] ?? 1) : 1; player.look(dx, dy, sens / zoom); vm.look(dx, dy); };
   const onMouseMove = (e: MouseEvent) => { if (document.pointerLockElement === renderer.domElement) look(e.movementX, e.movementY); };
   // The browser captures and releases the mouse a moment after it was asked to, so its answer can belong to what was on the
-  // screen before. asking: the latest request it hasn't answered yet, 0 = none.
-  let asking = 0, requests = 0;
+  // screen before. asking: the latest request it hasn't answered yet, 0 = none. refused: it said no, because the
+  // player hadn't pressed anything for a while (Firefox ESR; Esc doesn't count there); the next key asks again.
+  let asking = 0, requests = 0, refused = false;
   const needsMouse = () => !touchDevice && playing && !paused && root.querySelector(".iy-panel:not([hidden], #iy-board)") === null;
   const lockPointer = () => {
     if (!needsMouse() || !$("iy-board").hidden) return;
     const el = renderer.domElement as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
     const mine = ++requests, answered = () => { if (asking === mine) asking = 0; };
-    asking = document.pointerLockElement === el ? 0 : mine;
+    asking = document.pointerLockElement === el ? 0 : mine; refused = false;
     const r = el.requestPointerLock?.({ unadjustedMovement: true });
-    if (r && "catch" in r) r.then(answered, () => { if (!needsMouse()) return answered(); const plain = el.requestPointerLock() as Promise<void> | void; if (plain) plain.then(answered, answered); });
+    if (r && "catch" in r) r.then(answered, () => { if (!needsMouse()) return answered(); const plain = el.requestPointerLock() as Promise<void> | void; if (plain) plain.then(answered, () => { if (asking === mine) { asking = 0; refused = true; } }); });
   };
   const onMouseDown = (e: MouseEvent) => {
     if (document.pointerLockElement !== renderer.domElement) { if (playing && !paused && e.target === renderer.domElement) lockPointer(); return; }
@@ -553,6 +554,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (!playing) return;
     if (["Tab", "Space", "KeyB"].includes(e.code)) e.preventDefault();
+    if (refused && e.code !== "Escape") lockPointer();
     if (e.repeat) { keys.add(e.code); return; }
     keys.add(e.code);
     if (e.code === "Escape") { if (!$("iy-radio").hidden) { radioClose(); return; } if (root.querySelector(".iy-buy:not([hidden])")) closePanel("iy-buy"); return; }
@@ -576,7 +578,7 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   };
   const onKeyUp = (e: KeyboardEvent) => { keys.delete(e.code); if (e.code === "Tab") closePanel("iy-board"); };
   const onLockChange = () => {
-    if (document.pointerLockElement === renderer.domElement) { asking = 0; if (!needsMouse()) document.exitPointerLock(); } // too late: a menu is open by now and needs the cursor
+    if (document.pointerLockElement === renderer.domElement) { asking = 0; refused = false; if (!needsMouse()) document.exitPointerLock(); } // too late: a menu is open by now and needs the cursor
     else if (needsMouse() && !ended && !asking) setPaused(true); // while asking it is the old release that is reported, not the player's Esc
   };
   // another tab or window is in front: a key or mouse button let go over there is never reported here
