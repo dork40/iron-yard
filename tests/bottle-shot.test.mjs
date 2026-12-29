@@ -1,10 +1,10 @@
-// Bottle Shot hit-registration test (headless Chrome via puppeteer-core).
-// Fires real CDP mouse/touch input at live bottles (centre, edges, shoulders, mid-wave and right at wave
+// Bottle Shot hit-registration test (headless Chrome or Firefox via puppeteer-core).
+// Fires real mouse/touch input at live bottles (centre, edges, shoulders, mid-wave and right at wave
 // changes) across viewport sizes and DPR 1/2/3, holding each press 0-200 ms like a person does, and checks
 // that every shot at a bottle counts as a hit. Also covers the party/tournament round (src/social/minigames.ts)
 // through tests/harness/social-bottle.html.
 // Usage: npm test  or  node tests/bottle-shot.test.mjs [baseUrl]  (without a URL it starts vite on :5197)
-// Env: CHROME=/path/to/chrome, PUPPETEER=module path, SHOTS=dir to save screenshots.
+// Env: CHROME=/path/to/chrome, FIREFOX=/path/to/firefox to run in Firefox, PUPPETEER=module path, SHOTS=dir to save screenshots.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 const require = createRequire(import.meta.url);
@@ -30,31 +30,41 @@ const configs = [
 // Aim points relative to the bottle's box (0..1): centre, body edges, neck, shoulders.
 const aims = [[.5, .55], [.15, .7], [.85, .7], [.5, .12], [.3, .35], [.7, .35], [.5, .92], [.12, .95]];
 
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable", headless: "new", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] });
+const firefox = process.env.FIREFOX;
+const browser = await puppeteer.launch(firefox
+  ? { browser: "firefox", executablePath: firefox, extraPrefsFirefox: { "dom.w3c_touch_events.enabled": 1 } }
+  : { executablePath: process.env.CHROME ?? "/usr/bin/google-chrome-stable", headless: "new", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] });
 let failed = 0; const report = [];
 
-async function press(page, cdp, touch, x, y, holdMs) {
+async function press(page, touch, x, y, holdMs) {
   if (touch) {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1, radiusX: 6, radiusY: 6 }] });
+    await page.touchscreen.touchStart(x, y);
     await sleep(holdMs);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.touchscreen.touchEnd();
   } else {
-    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
     await sleep(holdMs);
-    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    await page.mouse.up();
   }
+}
+
+// Firefox can't pretend to be a phone here; size, pixel density and the finger are the same.
+async function open(cfg) {
+  const page = await browser.newPage();
+  const viewport = { width: cfg.width, height: cfg.height, deviceScaleFactor: cfg.dpr };
+  if (firefox) await page.setViewport(viewport);
+  else await page.emulate({ viewport: { ...viewport, isMobile: cfg.touch, hasTouch: cfg.touch }, userAgent: await browser.userAgent() });
+  return page;
 }
 
 // --- main game (src/main.ts) ---
 async function mainGame(cfg) {
-  const page = await browser.newPage();
-  await page.emulate({ viewport: { width: cfg.width, height: cfg.height, deviceScaleFactor: cfg.dpr, isMobile: cfg.touch, hasTouch: cfg.touch }, userAgent: await browser.userAgent() });
+  const page = await open(cfg);
   await page.evaluateOnNewDocument(() => { localStorage.setItem("hn-lang", "en"); localStorage.setItem("high-noon-muted", "true"); localStorage.setItem("hn-intro-seen", "1");
     // Timestamps for the oracle: when the bottles on screen were swapped, and when the press arrived.
     let wave = ""; new MutationObserver(() => { const w = document.querySelector(".bottle-range")?.getAttribute("data-wave") ?? ""; if (w !== wave) { wave = w; window.__swapAt = performance.now(); } }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-wave"] });
     addEventListener("pointerdown", () => { window.__downAt = performance.now(); }, true); });
-  const cdp = await page.createCDPSession();
   await page.goto(base, { waitUntil: "load" });
   await page.waitForSelector("[data-page=mode-select], #mode-select", { timeout: 15000 });
   await page.evaluate(() => document.querySelector("[data-page=mode-select], #mode-select").click());
@@ -80,7 +90,7 @@ async function mainGame(cfg) {
     const [ax, ay] = aims[shots % aims.length];
     const x = target.x + target.w * ax, y = target.y + target.h * ay;
     const hold = [0, 40, 90, 140, 200][shots % 5];
-    await press(page, cdp, cfg.touch, x, y, hold);
+    await press(page, cfg.touch, x, y, hold);
     shots++;
     await sleep(160); // past the trigger cooldown, lets the frame settle
     const after = await page.evaluate(() => ({ score: Number(document.querySelector(".stat-score b")?.textContent ?? 0), swapAt: window.__swapAt, downAt: window.__downAt }));
@@ -102,9 +112,7 @@ async function mainGame(cfg) {
 
 // --- party/tournament round (src/social/minigames.ts) ---
 async function socialGame(cfg) {
-  const page = await browser.newPage();
-  await page.emulate({ viewport: { width: cfg.width, height: cfg.height, deviceScaleFactor: cfg.dpr, isMobile: cfg.touch, hasTouch: cfg.touch }, userAgent: await browser.userAgent() });
-  const cdp = await page.createCDPSession();
+  const page = await open(cfg);
   await page.goto(new URL("tests/harness/social-bottle.html", base).href, { waitUntil: "load" });
   await page.waitForSelector(".sg-bottle", { timeout: 10000 });
   let shots = 0, hits = 0, stale = 0; const misses = [];
@@ -118,7 +126,7 @@ async function socialGame(cfg) {
     });
     if (!target) { await sleep(60); continue; }
     const [ax, ay] = aims[shots % aims.length];
-    await press(page, cdp, cfg.touch, target.x + target.w * ax, target.y + target.h * ay, [0, 60, 150][shots % 3]);
+    await press(page, cfg.touch, target.x + target.w * ax, target.y + target.h * ay, [0, 60, 150][shots % 3]);
     shots++;
     await sleep(160);
     const score = await page.evaluate(() => Number(document.querySelector(".sg-score")?.textContent?.match(/-?\d+/)?.[0] ?? 0));
