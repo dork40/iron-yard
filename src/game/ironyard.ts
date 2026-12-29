@@ -533,7 +533,8 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
   // screen before. asking: the latest request it hasn't answered yet, 0 = none. refused: it said no, because the
   // player hadn't pressed anything for a while (Firefox ESR; Esc doesn't count there); the next key asks again.
   let asking = 0, requests = 0, refused = false;
-  const needsMouse = () => !touchDevice && playing && !paused && root.querySelector(".iy-panel:not([hidden], #iy-board)") === null;
+  const inPlay = () => playing && !paused && root.querySelector(".iy-panel:not([hidden], #iy-board)") === null; // no menu open
+  const needsMouse = () => !touchDevice && inPlay();
   const lockPointer = () => {
     if (!needsMouse() || !$("iy-board").hidden) return;
     const el = renderer.domElement as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
@@ -557,7 +558,10 @@ export function mountArena(onComplete: (result: ArenaResult) => void) {
     if (refused && e.code !== "Escape") lockPointer();
     if (e.repeat) { keys.add(e.code); return; }
     keys.add(e.code);
-    if (e.code === "Escape") { if (!$("iy-radio").hidden) { radioClose(); return; } if (root.querySelector(".iy-buy:not([hidden])")) closePanel("iy-buy"); return; }
+    if (e.code === "Escape") { // only comes here while the mouse isn't captured; otherwise the browser releases it, see onLockChange
+      if (!$("iy-radio").hidden) radioClose(); else if (!$("iy-buy").hidden) closePanel("iy-buy"); else if (inPlay() && !ended) setPaused(true);
+      return;
+    }
     if (e.code === "KeyP") { setPaused(!paused); return; }
     if (paused) return;
     if (!$("iy-radio").hidden) { // radio menu open: number keys pick an order (CS-style), anything else closes it

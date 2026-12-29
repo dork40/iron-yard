@@ -1,6 +1,6 @@
 // Iron Yard: the mouse in a match. The browser reports late that it was released or captured; that neither pauses a new
-// match nor takes the cursor from a menu. Esc pauses, RESUME captures the mouse again, and when the browser refuses to
-// capture it because the player hadn't pressed anything for a while, the next key gets it back.
+// match nor takes the cursor from a menu. Esc pauses, with the mouse captured or not, RESUME captures it again, and when
+// the browser refuses that because the player hadn't pressed anything for a while, the next key gets the mouse back.
 // Usage: node tests/mouse.test.mjs, with FIREFOX=/path/to/firefox in Firefox (needs a display for WebGL, e.g. xvfb-run)
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -80,6 +80,13 @@ try {
   await page.keyboard.press("KeyB"); await sleep(500); assert(await buying()); assert.equal(await held(), false);
   await page.evaluate(() => { window.idle = true; }); await page.keyboard.press("Escape"); await sleep(500);
   assert.equal(await buying(), false, "Esc closes the buy menu"); assert.equal(await paused(), false); assert.equal(await held(), false);
+  await page.keyboard.press("Escape"); await sleep(500); // reaches the page now, the browser has no mouse to release
+  assert(await paused(), "Esc pauses the match without the mouse being captured, too");
+  await page.keyboard.press("Escape"); await sleep(500); assert(await paused(), "another Esc leaves the pause menu open");
+  await page.keyboard.press("KeyP"); await holds("after a pause without it");
+  await page.keyboard.press("KeyB"); await sleep(500);
+  await page.evaluate(() => { window.idle = true; }); await page.keyboard.press("Escape"); await sleep(500);
+  assert.equal(await buying(), false); assert.equal(await paused(), false, "one Esc closes the buy menu and doesn't pause as well");
   await page.keyboard.press("KeyW"); await holds("with the next key, after the browser had refused it");
   await page.keyboard.press("KeyB"); await sleep(500);
   await page.evaluate(() => { window.idle = true; }); await page.keyboard.press("Escape"); await sleep(500); await page.keyboard.press("KeyB"); await sleep(1000);
