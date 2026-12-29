@@ -115,16 +115,17 @@ try {
   // The browser captures and releases the mouse a moment after the game asked for it.
   const held = () => page.evaluate(() => !!document.pointerLockElement);
   const holds = what => page.waitForFunction(() => document.pointerLockElement && document.querySelector("#iy-pause").hidden, { timeout: 10000 }).catch(() => assert.fail(`the mouse isn't captured ${what}`));
+  const thrice = code => page.evaluate(code => { for (let i = 0; i < 3; i++) document.dispatchEvent(new KeyboardEvent("keydown", { code })); }, code); // before the browser answers once
   if (await paused()) await page.click("#iy-resume"); else if (!await held()) await page.mouse.click(320, 180);
   await holds("in a match");
   for (let i = 0; i < 3; i++) {
     await page.evaluate(() => { document.querySelector("#iy-quit").click(); document.querySelector("#iy-play").click(); }); await sleep(1000);
     assert.equal(await paused(), false, "leaving a match and starting the next one at once doesn't pause the new one"); await holds("in the new match");
   }
-  for (let i = 0; i < 3; i++) await page.keyboard.press("KeyB"); await sleep(1000); // open, closed, open again
+  await thrice("KeyB"); await sleep(1000); // open, closed, open again
   assert(await shown("#iy-buy")); assert.equal(await held(), false, "the buy menu has a cursor, however fast it was opened again");
   await page.keyboard.press("KeyB"); await holds("after the buy menu");
-  for (let i = 0; i < 3; i++) await page.keyboard.press("KeyP"); await sleep(1000);
+  await thrice("KeyP"); await sleep(1000);
   assert(await paused()); assert.equal(await held(), false, "the pause menu has a cursor, however fast it was opened again");
   await page.click("#iy-resume"); await holds("after RESUME");
   await page.evaluate(() => document.exitPointerLock()); await sleep(1000); // not asked for by the game, like Esc
