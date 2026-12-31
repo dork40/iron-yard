@@ -66,6 +66,7 @@ let multiplayerSession = 0;
 let multiplayerSignal: { roundId: string; at: number } | undefined;
 let tracePoints: TrailPoint[] = [];
 let traceDrawing = false;
+let traceByPad = false; // the line that is being drawn comes from the gamepad
 let bottleScoreTotal = 0;
 let bottleHitIds = new Set<number>();
 let bottleRoundId = "";
@@ -510,13 +511,22 @@ function resultPanel() {
   return `${dailyBlock}<section class="result-panel" data-outcome="${outcome}"><div class="result-head"><p class="eyebrow">${activeMode.replaceAll("-", " ").toUpperCase()}</p><h2>${announcement}</h2></div><div class="result-metrics"><span>YOU <b>${outcome === "false-start" && !shared ? "EARLY" : !shared && timed && mineScore === undefined ? "NO SHOT" : fmt(mineScore)}</b></span><span>RIVAL <b>${!shared && result?.opponentNoShot ? "NO SHOT" : fmt(rivalScore)}</b></span><span>${t("STREAK")} <b>${profile.winStreak}</b></span></div><div class="duel-actions">${next}${returnAction}${scoreShare}</div><p class="key-hint">${hint("ENTER OR SPACE · ESC TO CHANGE MODE", "", `${glyph("a")} ${series ? "NEXT" : "REMATCH"} · ${glyph("b")} CHANGE MODE`)}</p></section>`;
 }
 let lastRenderedPage: Page | undefined;
+// A new canvas begins with an empty line. While a player draws, the page only changes when his trail is gone from it
+// or closed. Whatever else is new, such as the score of his rival, waits until he lets go.
+const trailTag = (view: string) => view.match(/<canvas id="trail-canvas"[^>]*>/)?.[0];
+let drawnTrail: string | undefined;
+let trailWaits = false;
+
 function render() {
   countSeriesWin();
+  if (traceDrawing && page === "game" && drawnTrail && trailTag(gameView()) === drawnTrail) { trailWaits = true; return; }
+  trailWaits = false;
   const focusKey = lastRenderedPage === page && !(page === "game" && document.activeElement === clicked) ? currentFocusKey() : undefined;
   const hadResultPanel = Boolean(root.querySelector(".result-panel"));
   lastRenderedPage = page;
   const wordValue = root.querySelector<HTMLInputElement>("#word-input")?.value;
-  root.innerHTML = page === "home" ? homeView() : page === "mode-select" ? modeSelectView() : page === "game" ? gameView() : page === "multiplayer" ? multiplayerView() : page === "profile" ? profileView() : page === "leaderboard" ? layout(leaderboardBody(boardState())) : page === "daily" ? dailyView() : page === "stats" ? layout(statsBody(siteStats)) : howToView();
+  const view = page === "home" ? homeView() : page === "mode-select" ? modeSelectView() : page === "game" ? gameView() : page === "multiplayer" ? multiplayerView() : page === "profile" ? profileView() : page === "leaderboard" ? layout(leaderboardBody(boardState())) : page === "daily" ? dailyView() : page === "stats" ? layout(statsBody(siteStats)) : howToView();
+  root.innerHTML = view; drawnTrail = trailTag(view);
   if (page === "multiplayer") root.querySelector(".authority-note")?.insertAdjacentHTML("afterend", `<section class="private-room arena-card"><p class="eyebrow">IRON YARD</p><h2>5V5 ROOMS WITH FRIENDS</h2><p>${import.meta.env.VITE_ARENA_SERVER_URL ? "Make a room, share the code or invite link, and play bomb defusal or deathmatch with friends. Bots fill the empty slots." : "Iron Yard needs the separately deployed WebSocket server before private 1v1 rooms can connect."}</p><button id="enter-arena-multiplayer" class="primary">OPEN IRON YARD</button></section>`);
   if (page === "game" && (mode === "showdown-series" || multiplayerRoom?.mode === "showdown-series")) {
     const shared = multiplayerRoom?.roundState.round;
@@ -624,7 +634,8 @@ function setupTrailCanvas(canvas: HTMLCanvasElement) {
   };
   const begin = (point: TrailPoint) => { if (disabled) return; if (Math.hypot((point.x - trail[0]!.x) * canvas.clientWidth, (point.y - trail[0]!.y) * canvas.clientHeight) > 44) { traceNotice = "Start on the START marker at the left, then ride the trail."; multiplayerNotice = traceNotice; const note = root.querySelector<HTMLElement>(".trace-game .game-prompt, .trace-heading p"); if (note) note.textContent = traceNotice; return; } traceStartedAt = performance.now(); traceTeleported = false; traceNotice = ""; tracePoints = [point]; traceDrawing = true; redraw(); };
   const move = (point: TrailPoint) => { if (!traceDrawing || disabled) return; const last = tracePoints[tracePoints.length - 1]; if (last && Math.hypot(point.x - last.x, point.y - last.y) > 0.3) traceTeleported = true; tracePoints.push(point); redraw(); };
-  const complete = () => {
+  const complete = () => { judge(); if (trailWaits) render(); };
+  const judge = () => {
     if (!traceDrawing || disabled) return;
     traceDrawing = false;
     // A tap or a press that never moved is not an attempt; just reset quietly.
@@ -638,7 +649,7 @@ function setupTrailCanvas(canvas: HTMLCanvasElement) {
     else finishTrail(result);
   };
   trailControl = { begin, move, complete, redraw, disabled };
-  canvas.onpointerdown = event => { if (disabled) return; event.preventDefault(); canvas.setPointerCapture(event.pointerId); begin(toPoint(event)); };
+  canvas.onpointerdown = event => { if (disabled) return; event.preventDefault(); canvas.setPointerCapture(event.pointerId); traceByPad = false; begin(toPoint(event)); };
   canvas.onpointermove = event => { if (traceDrawing) move(toPoint(event)); };
   canvas.onpointerup = complete;
   canvas.onpointercancel = complete;
@@ -1455,10 +1466,12 @@ function focusables() {
   return [...root.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled])")].filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
 }
 function restoreFocus(key?: string, wordValue?: string) {
+  // The letters typed so far stay, also when the focus is on another button such as MUTE.
+  const word = wordValue ? root.querySelector<HTMLInputElement>("#word-input:not([disabled])") : null;
+  if (word) word.value = wordValue!;
   const target = key ? root.querySelector<HTMLElement>(key) : null;
   if (target && !(target as HTMLButtonElement).disabled) {
     target.focus({ preventScroll: true });
-    if (key === "#word-input" && wordValue && target instanceof HTMLInputElement) target.value = wordValue;
     return;
   }
   if (document.body.dataset.input === "touch") return;
@@ -1497,7 +1510,7 @@ function setInput(kind: "kb" | "touch" | "pad") {
 document.body.dataset.input = matchMedia("(pointer: coarse)").matches ? "touch" : "kb";
 window.addEventListener("pointerdown", event => setInput(event.pointerType === "touch" || event.pointerType === "pen" ? "touch" : "kb"), { capture: true });
 window.addEventListener("keydown", () => setInput("kb"), { capture: true });
-onPadConnection(connected => { if (connected) setInput("pad"); else setInput(matchMedia("(pointer: coarse)").matches ? "touch" : "kb"); });
+onPadConnection(connected => { if (!connected && traceDrawing && traceByPad) trailControl?.complete(); if (connected) setInput("pad"); else setInput(matchMedia("(pointer: coarse)").matches ? "touch" : "kb"); });
 
 type ActiveKind = "draw" | "word" | "trail" | "bottle" | "rps" | undefined;
 function activeKind(): ActiveKind {
@@ -1535,9 +1548,11 @@ function activateFocused() {
   const element = document.activeElement;
   if (element instanceof HTMLButtonElement && root.contains(element) && !element.disabled) { element.click(); return; }
   if (element instanceof HTMLInputElement && element.form) { element.form.requestSubmit(); return; }
-  const fallback = root.querySelector<HTMLElement>("[data-autofocus]") ?? focusables()[0];
-  fallback?.focus();
-  if (fallback instanceof HTMLButtonElement) fallback.click();
+  const wanted = root.querySelector<HTMLElement>("[data-autofocus]");
+  // Without one nothing is pressed: the first button of the page is the title, and that leaves a live game.
+  if (!wanted) { if (page !== "game") focusables()[0]?.focus(); return; }
+  wanted.focus();
+  if (wanted instanceof HTMLButtonElement) wanted.click();
 }
 function shootAtCrosshair() {
   const range = root.querySelector<HTMLElement>(".bottle-range");
@@ -1601,7 +1616,8 @@ onPadFrame((state, dt) => {
     const holding = state.held.has("a") || state.rt > .4;
     // The press that started the round must be released before a trace can begin.
     if (!trailArmed) { if (!holding) trailArmed = true; else return; }
-    if (holding && !traceDrawing) trailControl.begin({ ...padCursor });
+    if (traceDrawing && !traceByPad) return; // the mouse or a finger draws
+    if (holding && !traceDrawing) { trailControl.begin({ ...padCursor }); traceByPad = traceDrawing; }
     else if (holding) trailControl.move({ ...padCursor });
     else if (traceDrawing) trailControl.complete();
     else if (state.lx || state.ly) trailControl.redraw();

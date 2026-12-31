@@ -1,12 +1,14 @@
 // The space bar in the duels: it shoots and starts the next round. With the focus on another button it presses that one,
 // a button that was only clicked with the mouse does not keep it, and in a live game that is played with a word, a line
-// or a sign it never takes the player's turn. Supabase is a stand-in on this computer (harness/duel-room.mjs).
+// or a sign it never takes the player's turn. What the player has begun in a live game stays when the page is drawn anew:
+// his line, his letters, and the game itself when he presses A on a gamepad. Supabase is a stand-in on this computer (harness/duel-room.mjs).
 // Usage: node tests/duel-keys.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { build as esbuild } from "esbuild";
 import puppeteer from "puppeteer-core";
 import { build } from "vite";
 import { duelRoom, RIVAL } from "./harness/duel-room.mjs";
@@ -29,7 +31,7 @@ let fails = 0, p;
 const check = async (name, run) => {
   const context = await browser.createBrowserContext();
   p = await context.newPage(); p.on("pageerror", e => errors.push(String(e)));
-  await p.evaluateOnNewDocument(() => { delete window.RTCPeerConnection; }); // the rival has no browser
+  await p.evaluateOnNewDocument(() => { delete window.RTCPeerConnection; window.pads = []; navigator.getGamepads = () => window.pads; }); // the rival has no browser
   try { await p.goto(`${origin}/games/`, { waitUntil: "load" }); await run(); console.log("PASS", name); } catch (e) { fails++; console.log("FAIL", name, "-", e.message.split("\n").slice(0, 4).join(" ")); }
   await context.close();
 };
@@ -58,6 +60,28 @@ async function live(mode) {
 }
 // The rival acts, and the host's page decides the round.
 const rivalActs = action => town.change({ round_state: { ...town.room.round_state, round: { ...round(), guestAction: { at: new Date().toISOString(), reactionMs: 0, ...action } } } });
+const { outputFiles: [trail] } = await esbuild({ entryPoints: ["src/game/trail.ts"], bundle: true, format: "esm", write: false });
+const { createTrail } = await import("data:text/javascript," + encodeURIComponent(trail.text));
+const RIVAL_SCORE = { score: 50, progress: 100, accuracy: 60, reachedEnd: true };
+const OPEN = "#trail-canvas:not([data-disabled])";
+// A live Trail Trace that is open, and the way along the trail as points on the screen.
+async function openTrail() {
+  await live("trail-trace"); await signal(OPEN); await sleep(300);
+  const box = await (await p.$(OPEN)).boundingBox();
+  await p.evaluate(() => { window.canvas = document.querySelector("#trail-canvas"); });
+  return createTrail(round().pathSeed).map(({ x, y }) => [box.x + x * box.width, box.y + y * box.height]);
+}
+const follow = async points => { for (const point of points) { await p.mouse.move(...point); await sleep(25); } };
+async function drawHalf(way) { const half = Math.floor(way.length / 2); await p.mouse.move(...way[0]); await p.mouse.down(); await follow(way.slice(1, half)); return way.slice(half); }
+const sameCanvas = () => p.evaluate(() => window.canvas.isConnected);
+const rivalScore = () => p.$$eval(".scoreboard b", all => all[1].textContent);
+// A gamepad that rests, and then what is pressed on it.
+const pad = (buttons = [], axes = [0, 0, 0, 0]) => p.evaluate((buttons, axes) => {
+  const fresh = !window.pads.length;
+  window.pads = [{ index: 0, mapping: "standard", connected: true, axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: Number(buttons.includes(i)) })) }];
+  if (fresh) window.dispatchEvent(new Event("gamepadconnected"));
+}, buttons, axes);
+const pressA = async () => { await pad(); await sleep(150); await pad([0]); await sleep(150); await pad(); await sleep(300); };
 const signal = selector => p.waitForSelector(selector, { timeout: 20000 });
 
 try {
@@ -144,6 +168,53 @@ try {
     await p.setViewport({ width: 900, height: 420 }); await ash("trail-trace"); await nowhere(); await p.evaluate(() => scrollTo(0, 0));
     for (let i = 0; i < 5; i++) { await p.keyboard.down("Space"); await sleep(50); } await p.keyboard.up("Space"); await sleep(400);
     assert.equal(await p.$("#shot-button"), null); assert.equal(await p.evaluate(() => Math.round(scrollY)), 0);
+  });
+  await check("live Trail Trace: the line stays when the rival finishes first, and counts", async () => {
+    const rest = await drawHalf(await openTrail()); rivalActs(RIVAL_SCORE); await sleep(500);
+    assert(await sameCanvas(), "the canvas is a new one, without the line"); await follow(rest); await p.mouse.up(); await sleep(800);
+    assert(round().hostAction?.score > 90, `score ${round().hostAction?.score}`); await signal(".result-panel"); assert.equal(await rivalScore(), "50");
+  });
+  await check("live Trail Trace: who lets go too early sees the rival's score and can begin again", async () => {
+    const way = await openTrail(); await drawHalf(way); rivalActs(RIVAL_SCORE); await sleep(500); await p.mouse.up(); await sleep(300);
+    assert.equal(await rivalScore(), "50"); assert.equal(round().hostAction, undefined);
+    await follow(await drawHalf(way)); await p.mouse.up(); await sleep(800); assert(round().hostAction?.score > 90, "the second line counts");
+  });
+  await check("live Trail Trace: the rival's score also shows up after a press without a line", async () => {
+    const way = await openTrail(); await p.mouse.move(...way[0]); await p.mouse.down(); rivalActs(RIVAL_SCORE); await sleep(500); await p.mouse.up(); await sleep(200);
+    assert.equal(await rivalScore(), "50"); assert(await p.$(OPEN));
+  });
+  await check("live Trail Trace: another trail is shown at once, also to a player who is drawing", async () => {
+    await drawHalf(await openTrail()); town.change({ round_state: { ...town.room.round_state, round: { ...round(), id: crypto.randomUUID(), pathSeed: 7, startAt: new Date(Date.now() + 1500).toISOString() } } });
+    await p.waitForSelector('#trail-canvas[data-seed="7"][data-disabled]', { timeout: 1000 }); await p.mouse.up(); await signal(OPEN);
+  });
+  await check("live Trail Trace: the mouse draws, also while a gamepad lies beside it", async () => {
+    const way = await openTrail(); await pad(); await sleep(200); await follow(await drawHalf(way)); await p.mouse.up(); await sleep(800);
+    assert(round().hostAction?.score > 90, `score ${round().hostAction?.score}`);
+  });
+  await check("live Trail Trace: a line drawn with the gamepad stays too, and ends when the gamepad is gone", async () => {
+    await openTrail(); await pad(); await sleep(200); await pad([0], [0.6, 0, 0, 0]); await sleep(400); rivalActs(RIVAL_SCORE); await sleep(400);
+    assert(await sameCanvas(), "the canvas is a new one, without the line"); assert.equal(await rivalScore(), "--");
+    await p.evaluate(() => { window.pads = []; }); await sleep(300); assert.equal(await rivalScore(), "50");
+  });
+  await check("live Word Duel: a click on MUTE keeps the letters", async () => {
+    await live("word-duel"); await signal("#word-input"); await sleep(100); const { word } = round();
+    await p.type("#word-input", word.slice(0, 2)); await p.click("#sound-toggle"); await sleep(100); assert(await muted());
+    assert.equal(await p.$eval("#word-input", e => e.value), word.slice(0, 2)); assert.equal(await at(), "word-input");
+    await p.keyboard.type(word.slice(2)); await p.keyboard.press("Enter"); await sleep(600); assert(round().hostAction && !round().hostAction.falseStart, "the word counts");
+  });
+  for (const when of ["before the word", "after the word"]) await check(`live Word Duel: A on the gamepad does not leave the game, ${when}`, async () => {
+    await live("word-duel"); if (when === "after the word") { await signal("#word-input"); await sleep(100); }
+    await nowhere(); await pressA(); assert(await p.$(".page-game"), "the player is out of the game"); assert.equal(round().hostAction, undefined);
+  });
+  await check("live Trail Trace: A on the gamepad does not leave the game after the line", async () => {
+    await follow(await drawHalf(await openTrail())); await p.mouse.up(); await sleep(800); await nowhere(); await pressA(); assert(await p.$(".page-game"), "the player is out of the game");
+  });
+  await check("A on the gamepad does not leave the lobby", async () => {
+    await p.click('[data-page="multiplayer"]'); await p.waitForSelector("#create-room"); await nowhere(); await pressA(); assert(await p.$(".page-multiplayer"), "the title screen is open");
+  });
+  await check("A on the gamepad starts a duel and the next one", async () => {
+    await ash("rock-paper-scissors"); await nowhere(); await pressA(); await signal('[data-rps-choice="paper"]:not([disabled])');
+    await pad([2]); await signal(".rps-game #shot-button"); await nowhere(); const before = await text(".rps-game .eyebrow"); await pressA(); assert.notEqual(await text(".rps-game .eyebrow"), before);
   });
   assert.deepEqual(errors, []);
 } finally { await browser.close(); town.close(); site.close(); await rm(outDir, { recursive: true, force: true }); }
