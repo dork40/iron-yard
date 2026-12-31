@@ -1,5 +1,5 @@
 // Iron Yard online, against the real game server on this computer: the server takes the player's movement from the
-// first step on, also when the match was slow to start, and again after a gap in the connection. Keys that were held while
+// first step on, also when the match was slow to start, and again after a gap in the connection, with time to spare. Keys that were held while
 // switching to another tab are let go. A gap in the connection is shown while it lasts. Who has lost his connection for good is told so.
 // Usage: npm ci --prefix server && npm run build --prefix server && node tests/online.test.mjs
 import assert from "node:assert/strict";
@@ -56,6 +56,14 @@ try {
   const settle = async () => { for (let n = -1, i = 0; n !== await refused() && i < 8; i++) { n = await refused(); await sleep(3000); } }; // it takes a few seconds
   line.hold(); await sleep(2000); line.release(); await settle();
   await walk("after two seconds without a connection", "KeyD"); // back again: he starts anywhere, and further on there may be a wall
+
+  // The inputs are 0.95 s too early for the server, as after a gap of two seconds on a slow computer. Held back for one second
+  // they fit by 50 ms; there has to be more room than that, or one that is faster than the others throws the player back.
+  const early = ms => page.evaluate(ms => __iyNet.early(ms), ms);
+  await unpause(); let edge = await refused(); for (let i = 0; i < 60 && await refused() === edge; i++) { await early(50); await sleep(250); }
+  assert(await refused() > edge, "the server refuses inputs that come too early"); await early(920); await settle();
+  await unpause(); edge = await refused(); await early(200); await sleep(1500); assert.equal(await refused(), edge, "after a gap an input may be 0.2 s faster than the others");
+  await settle();
 
   // a short hiccup is nobody's business, a longer gap is shown until the server answers again
   const waiting = () => page.evaluate(() => { const el = document.querySelector("#iy-wait"); return !!el && !el.hidden && !!el.offsetWidth && /waiting for the connection/i.test(el.textContent); });
