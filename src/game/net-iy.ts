@@ -41,6 +41,8 @@ const SNAP_MS = 1000 / IY_SNAP_HZ, INPUT_MS = 1000 / IY_INPUT_HZ;
 const GONE_MS = 42_000;
 /** After this long without a word (it sends 20 pictures of the match a second) the player is told that the game is waiting. Shorter hiccups are normal. */
 const QUIET_MS = 1500;
+/** How much earlier than usual an input may arrive after a gap in the connection without being refused. */
+const SPARE_MS = 300;
 const SKILLS: [BotSkillId, string][] = [["rookie", "Rookie"], ["standard", "Standard"], ["veteran", "Veteran"], ["elite", "Elite"]];
 const RENDER_US_WEST = "https://high-noon-authority-us-west.onrender.com", RENDER_EU = "https://high-noon-authority-eu-central.onrender.com";
 
@@ -98,7 +100,7 @@ export class NetIy {
   // clock + interpolation
   private clock = new ClockSync(16); private pingTimer = 0; private asked = 0; private heard = 0; private lagMean = 0; private lagJit = 0; private lagN = 0; private interpDelay = 120; private lastSt = 0; private drawnVt = 0;
   // prediction / reconciliation
-  private seq = 0; private inputT0 = 0; private hist = new Map<number, [number, number, number]>(); private spawnSeq = 0; private refused = 0; private refusedFrom = 0; private refusedAt = 0;
+  private seq = 0; private inputT0 = 0; private hist = new Map<number, [number, number, number]>(); private spawnSeq = 0; private refused = 0; private refusedFrom = 0; private refusedAt = 0; private spareAt = 0;
   private corr = new THREE.Vector3(); private pings = new Map<number, number>(); private sentBotsFor = "";
   private hud?: HTMLElement; private wait: HTMLElement; private quiet = 0; private quietFrom = 0; private ticked = 0;
   stats = { snaps: 0, events: 0, kills: [] as string[], lastPhase: "", fixes: 0, hits: 0, corrSum: 0, corrMax: 0, predN: 0, predSum: 0, predMax: 0 };
@@ -277,7 +279,7 @@ export class NetIy {
     if (m.t === "err") { this.error = m.msg; if (!this.active) this.render(); else this.ctx.center(m.msg, 2000); return; }
     if (m.t === "start") {
       this.you = m.you; this.buffers.clear(); this.queue = []; this.active = true; this.buyAnywhere = m.mode === "dm"; this.panel.hidden = true;
-      this.hist.clear(); this.corr.set(0, 0, 0); this.lagN = 0; this.lastSt = 0; this.inputT0 = 0; this.refused = this.refusedAt = 0;
+      this.hist.clear(); this.corr.set(0, 0, 0); this.lagN = 0; this.lastSt = 0; this.inputT0 = 0; this.refused = this.refusedAt = this.spareAt = 0;
       this.ctx.startOnline({ map: m.map, mode: m.mode, you: m.you, roster: m.roster });
       if (!this.hud) { this.hud = document.createElement("div"); this.hud.className = "iy-net-ping"; this.hud.id = "iy-net-ping"; this.ctx.root.append(this.hud); }
       return;
@@ -289,11 +291,14 @@ export class NetIy {
 
   /** The server allows as many inputs as fit in the time since the first one it counts. After a gap of more than a second
    *  in the connection it counts from one that came late, and refuses all that follow. So when it keeps refusing them,
-   *  hold them back for a second at a time until they fit again. (One wrong step is put right after a round trip.) */
+   *  hold them back for a second at a time until they fit again. (One wrong step is put right after a round trip.)
+   *  They may then fit by only a few ms, and the next one that is a little faster than the others would be refused and
+   *  throw the player back. So once the server has taken them for a second, hold them back a little longer. */
   private fallBack() {
     const t = performance.now(); if (t - this.refusedAt > 1500) { this.refused = 0; this.refusedFrom = t; }
     this.refused++; this.refusedAt = t;
-    if (this.refused >= 4 && t - this.refusedFrom > 1000) { this.inputT0 += 1000; this.refusedAt += 1000; }
+    if (this.refused >= 4 && t - this.refusedFrom > 1000) { this.inputT0 += 1000; this.refusedAt += 1000; this.spareAt = t + 2000; }
+    else if (this.spareAt) this.spareAt = Math.max(this.spareAt, t + 1000);
   }
 
   /** Server rejected our movement at input `seq` and says we were at p. Re-apply everything we predicted after seq on
@@ -335,6 +340,7 @@ export class NetIy {
     // per step (not per packet arrival) and can't be sped up
     const player = this.ctx.player();
     if (me && player) {
+      if (this.spareAt && t > this.spareAt) { this.spareAt = 0; this.inputT0 += SPARE_MS; }
       if (!this.inputT0) { this.inputT0 = performance.now(); this.seq = 0; } // not `now`: building the map can take seconds, and this picture was due before it
       const due = Math.max(0, Math.floor((now - this.inputT0) / INPUT_MS)) + 1;
       if (due > this.seq) {
@@ -429,6 +435,8 @@ export class NetIy {
       create: (mode: NetMode, size: 2 | 5, map: string) => { self.hello(); self.mode = { mode, size }; self.map = map; self.send({ t: "create", mode, size, map }); self.sentBotsFor = "pending"; },
       join: (code: string) => { self.hello(); self.join(code); },
       start: () => self.send({ t: "start" }),
+      /** QA: from now on every input is this much earlier */
+      early: (ms: number) => { self.inputT0 -= ms; },
       /** QA: fire one shot at actor `id` exactly where it is drawn right now (chest height) */
       shootAt: (id: number, h = 1.25) => { const me = self.ctx.me(), t = self.ctx.actors().find(a => a.id === id); if (!me || !t) return false; const dx = t.body.pos.x - me.body.pos.x, dz = t.body.pos.z - me.body.pos.z, dy = t.body.pos.y + h - (me.body.pos.y + 1.63); self.shot(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); return true; },
       bots: (m: Omit<Extract<ClientMsg, { t: "bots" }>, "t">) => self.botCmd(m),
