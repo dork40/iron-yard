@@ -101,10 +101,23 @@ export function lobby(opts) {
   const L = { root, net: null, room: null, state: 'menu', visible: true, error: '', wait: '' };
   let name = store.get('gg-mp-name', '') || NAMES[Math.floor(Math.random() * NAMES.length)];
   const want = (qs.get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  let typed = want;
   const shareURL = code => `${location.origin}${location.pathname}?room=${code}`;
 
-  function show(on) { L.visible = on; root.hidden = !on; if (on) setTimeout(() => (card.querySelector('[data-auto]') || card.querySelector('button'))?.focus({ preventScroll: true }), 30); }
+  function show(on) { L.visible = on; root.hidden = !on; if (on) setTimeout(() => { if (document.activeElement === document.body) (card.querySelector('[data-auto]') || card.querySelector('button'))?.focus({ preventScroll: true }); }, 30); }
+  // The browser drops a click whose button is replaced before it is let go. So while one is held down, what is new in
+  // the same room waits until just after the click.
+  let held = false, waits = false, drawn = '';
+  const place = () => `${L.state} ${L.room?.code}`;
+  const refresh = () => { if (held && place() === drawn) waits = true; else render(); };
+  const letGo = () => { held = false; if (waits) setTimeout(() => { if (waits && !held && place() === drawn) render(); }, 50); };
+  card.addEventListener('pointerdown', () => { held = true; });
+  card.addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName === 'BUTTON') held = true; });
+  for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, letGo);
+  addEventListener('keyup', e => { if (e.code === 'Space') letGo(); });
   function render() {
+    waits = false; drawn = place();
+    const focus = card.contains(document.activeElement) ? document.activeElement : null, caret = focus?.selectionStart;
     const r = L.room, me = L.net?.you, host = r && r.host === me;
     const head = `<header class="mp-head"><p class="mp-eyebrow">${esc(opts.sub)}</p><h1>${esc(opts.title)}</h1></header>`;
     let body = '';
@@ -112,7 +125,7 @@ export function lobby(opts) {
       body = `<p class="mp-blurb">${opts.blurb}</p>
       <label class="mp-field"><span>Your name</span><input id="mp-name" maxlength="14" autocomplete="off" spellcheck="false" value="${esc(name)}"></label>
       <div class="mp-actions"><button class="mp-btn mp-primary" id="mp-create" data-auto>Open a room</button></div>
-      <div class="mp-join"><input id="mp-code" placeholder="ABCD" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" value="${esc(want)}"><button class="mp-btn" id="mp-join">Join</button></div>
+      <div class="mp-join"><input id="mp-code" placeholder="ABCD" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" value="${esc(typed)}"><button class="mp-btn" id="mp-join">Join</button></div>
       <dl class="mp-controls">${opts.controls.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
     } else if (L.state === 'busy') {
       body = `<div class="mp-wait"><span class="mp-spin" aria-hidden="true"></span><p>${esc(L.wait)}</p></div><div class="mp-actions"><button class="mp-btn" id="mp-back" data-auto>Back</button></div>`;
@@ -127,12 +140,14 @@ export function lobby(opts) {
     }
     card.innerHTML = head + (L.error ? `<p class="mp-error" role="alert">${esc(L.error)}</p>` : '') + body;
     bind();
+    const same = focus?.id && card.querySelector(`#${focus.id}`);
+    if (same) { same.focus({ preventScroll: true }); if (caret != null) same.setSelectionRange(caret, caret); }
   }
   function bind() {
     const $ = id => card.querySelector('#' + id);
     $('mp-name')?.addEventListener('input', e => { name = e.target.value; store.set('gg-mp-name', name.trim()); });
     const code = $('mp-code');
-    code?.addEventListener('input', () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+    code?.addEventListener('input', () => { typed = code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); });
     code?.addEventListener('keydown', e => { if (e.key === 'Enter') join(code.value); });
     $('mp-create')?.addEventListener('click', create);
     $('mp-join')?.addEventListener('click', () => join(code.value));
@@ -152,8 +167,8 @@ export function lobby(opts) {
   async function connect(server) {
     const net = new Net(opts.game, {
       welcome() { net.send({ t: 'hello', name: name.trim() || 'Stranger' }); },
-      room(m) { L.room = m; if (m.state !== 'playing') { const was = L.state; L.state = m.state; const go = () => { if (L.room === m) { render(); show(true); } }; if (m.state === 'results' && was !== 'results' && !L.visible) setTimeout(go, 2200); else go(); history.replaceState(null, '', `${location.pathname}?room=${m.code}${LOCAL ? `&server=${encodeURIComponent(LOCAL)}` : ''}`); } opts.onRoom?.(m); },
-      err(m) { if (L.state === 'busy') fail(m.msg); else { L.error = m.msg; render(); } },
+      room(m) { L.room = m; if (m.state !== 'playing') { const was = L.state; L.state = m.state; const go = () => { if (L.room === m) { refresh(); show(true); } }; if (m.state === 'results' && was !== 'results' && !L.visible) setTimeout(go, 2200); else go(); history.replaceState(null, '', `${location.pathname}?room=${m.code}${LOCAL ? `&server=${encodeURIComponent(LOCAL)}` : ''}`); } opts.onRoom?.(m); },
+      err(m) { if (L.state === 'busy') fail(m.msg); else { L.error = m.msg; refresh(); } },
       start(m) { L.error = ''; L.state = 'playing'; show(false); opts.onStart(m, net); },
       snap(m) { opts.onSnap?.(m, net); },
       end(m) { opts.onEnd?.(m, net); },
@@ -165,7 +180,7 @@ export function lobby(opts) {
     const o = offline(); if (o) { L.error = o; return render(); }
     busy('Finding the nearest server…');
     try {
-      const s = await pickServer(n => { if (L.state === 'busy') { L.wait = n === 1 ? 'Waking the server up — free hosting naps when nobody is playing. This can take up to a minute…' : 'Still waking the server…'; render(); } });
+      const s = await pickServer(n => { if (L.state === 'busy') { L.wait = n === 1 ? 'Waking the server up — free hosting naps when nobody is playing. This can take up to a minute…' : 'Still waking the server…'; refresh(); } });
       if (L.state !== 'busy') return;
       busy(`Opening a room on the ${s.name} server…`);
       const net = await connect(s); net.send({ t: 'create', game: opts.game });
@@ -179,7 +194,7 @@ export function lobby(opts) {
     busy(`Riding over to room ${code}…`);
     let tries = 0;
     for (;;) {
-      try { await status(s, 20_000); break; } catch { if (++tries > 3 || L.state !== 'busy') return L.state === 'busy' && fail(offline() || 'Could not reach that room’s server. Try again in a moment.'); L.wait = 'Waking the server up — this can take up to a minute…'; render(); }
+      try { await status(s, 20_000); break; } catch { if (++tries > 3 || L.state !== 'busy') return L.state === 'busy' && fail(offline() || 'Could not reach that room’s server. Try again in a moment.'); L.wait = 'Waking the server up — this can take up to a minute…'; refresh(); }
     }
     if (L.state !== 'busy') return;
     try { const net = await connect(s); net.send({ t: 'join', code, game: opts.game }); } catch { fail('Could not reach that room’s server.'); }

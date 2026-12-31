@@ -108,6 +108,8 @@ export function makeInput(keys, padMap) {
   for (const [act, codes] of Object.entries(keys)) for (const c of codes) (byCode[c] ||= []).push(act);
   addEventListener('keydown', e => {
     const acts = byCode[e.code]; if (!acts || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) return;
+    // in the room lobby the browser presses buttons with the space bar and follows links with Enter, as on any page
+    if ((e.code === 'Space' && e.target?.tagName === 'BUTTON' || e.code === 'Enter' && e.target?.tagName === 'A') && document.querySelector('.mp:not([hidden])')) { ensureAudio(); input.last = 'key'; return; }
     e.preventDefault(); if (e.repeat) return;
     ensureAudio(); input.last = 'key';
     for (const a of acts) { if (!held.has(a)) fresh.add(a); held.add(a); }
