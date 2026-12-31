@@ -83,6 +83,7 @@ let padCursor: TrailPoint = { x: .07, y: .5 };
 let trailControl: { begin: (point: TrailPoint) => void; move: (point: TrailPoint) => void; complete: () => void; redraw: () => void; disabled: boolean } | undefined;
 let crosshair = { x: -1, y: -1 };
 let trailArmed = false;
+let clicked: HTMLButtonElement | undefined; // the button that has the focus only because of a click with the mouse
 let resultShownAt = 0;
 let lastBottleCount = 0;
 // Bottle Shot round stats (display only: scoring stays identical for AI, daily and online parity).
@@ -433,12 +434,14 @@ function multiplayerGameView() {
     return bottleShotView(shared.targetSeed!, Date.parse(shared.startAt), Date.parse(shared.endAt!), `LIVE BOTTLE SHOT · ROOM ${room.code}`, mineScore, opponent?.score, ended ? (shared.winner === "tie" ? "TIE" : won ? "YOU WIN" : "YOU LOSE") : undefined, Boolean(mine));
   }
   if (activeMode === "trail-trace") {
+    // Opened by the signal and not by the clock: the page is drawn up to 8 ms before the bell, and then not again.
+    const opened = multiplayerSignal?.roundId === shared.id;
     const mineScore = mine?.score;
     const opponentScore = opponent?.score;
     const canControl = canStartMultiplayerRound(room);
-    const prompt = ended ? `You scored ${mineScore ?? 0}; your rival scored ${opponentScore ?? 0}. ${room.mode === "showdown-series" ? (shared.winner === "tie" ? "Tie round: the host retains control for the replay." : canControl ? "You won the prior round, so you control the next round." : "The prior-round winner controls the next round.") : isHost ? "Start the next round when ready." : "Wait for the host to start the next round."}` : Date.now() < Date.parse(shared.startAt) ? "Hold at the marker. The shared trail opens on the bell." : mine ? "Score submitted. Waiting for your rival's trace." : "Start at the left marker, hold your pointer on the canvas, and release after reaching the far end.";
+    const prompt = ended ? `You scored ${mineScore ?? 0}; your rival scored ${opponentScore ?? 0}. ${room.mode === "showdown-series" ? (shared.winner === "tie" ? "Tie round: the host retains control for the replay." : canControl ? "You won the prior round, so you control the next round." : "The prior-round winner controls the next round.") : isHost ? "Start the next round when ready." : "Wait for the host to start the next round."}` : !opened ? "Hold at the marker. The shared trail opens on the bell." : mine ? "Score submitted. Waiting for your rival's trace." : "Start at the left marker, hold your pointer on the canvas, and release after reaching the far end.";
     const controls = ended ? `<div class="duel-actions">${canControl ? `<button id="next-round" class="primary">NEXT ROUND</button>` : ""}<button id="leave-duel" class="outline">LEAVE ROOM</button></div>` : "";
-    return layout(`<section class="trace-game"><div class="trace-heading"><p class="eyebrow">LIVE TRAIL TRACE · ROOM ${room.code}</p><h1>${ended ? (shared.winner === "tie" ? "TIE" : won ? "YOU WIN" : "YOU LOSE") : mine ? "SCORE LOCKED" : "TRACE THE TRAIL"}</h1><p>${prompt}</p></div><canvas id="trail-canvas" class="trail-canvas" aria-label="Trace the shared winding trail" data-seed="${shared.pathSeed}" ${mine || ended || Date.now() < Date.parse(shared.startAt) ? "data-disabled=true" : ""}></canvas><p class="trace-hint">BOTH PLAYERS TRACE THIS SAME SEEDED TRAIL. HIGHEST SCORE WINS.</p>${controls}${fullscreenButton()}</section><section class="scoreboard"><div><span>YOUR SCORE</span><b>${mineScore ?? "--"}</b></div><div><span>RIVAL SCORE</span><b>${opponentScore ?? "--"}</b></div><div><span>YOUR PROGRESS</span><b>${mine?.progress ?? "--"}${mine ? "%" : ""}</b></div><div><span>YOUR ACCURACY</span><b>${mine?.accuracy ?? "--"}${mine ? "%" : ""}</b></div></section>`);
+    return layout(`<section class="trace-game"><div class="trace-heading"><p class="eyebrow">LIVE TRAIL TRACE · ROOM ${room.code}</p><h1>${ended ? (shared.winner === "tie" ? "TIE" : won ? "YOU WIN" : "YOU LOSE") : mine ? "SCORE LOCKED" : "TRACE THE TRAIL"}</h1><p>${prompt}</p></div><canvas id="trail-canvas" class="trail-canvas" aria-label="Trace the shared winding trail" data-seed="${shared.pathSeed}" ${mine || ended || !opened ? "data-disabled=true" : ""}></canvas><p class="trace-hint">BOTH PLAYERS TRACE THIS SAME SEEDED TRAIL. HIGHEST SCORE WINS.</p>${controls}${fullscreenButton()}</section><section class="scoreboard"><div><span>YOUR SCORE</span><b>${mineScore ?? "--"}</b></div><div><span>RIVAL SCORE</span><b>${opponentScore ?? "--"}</b></div><div><span>YOUR PROGRESS</span><b>${mine?.progress ?? "--"}${mine ? "%" : ""}</b></div><div><span>YOUR ACCURACY</span><b>${mine?.accuracy ?? "--"}${mine ? "%" : ""}</b></div></section>`);
   }
   const waiting = !multiplayerSignal || multiplayerSignal.roundId !== shared.id;
   const label = ended ? (shared.winner === "tie" ? "TIE" : won ? "YOU WIN" : "YOU LOSE") : waiting ? "WAIT" : activeMode === "word-duel" ? shared.word! : "DRAW!";
@@ -509,7 +512,7 @@ function resultPanel() {
 let lastRenderedPage: Page | undefined;
 function render() {
   countSeriesWin();
-  const focusKey = lastRenderedPage === page ? currentFocusKey() : undefined;
+  const focusKey = lastRenderedPage === page && !(page === "game" && document.activeElement === clicked) ? currentFocusKey() : undefined;
   const hadResultPanel = Boolean(root.querySelector(".result-panel"));
   lastRenderedPage = page;
   const wordValue = root.querySelector<HTMLInputElement>("#word-input")?.value;
@@ -1195,7 +1198,8 @@ function takeAction(allowFalseStart = false) {
   if (multiplayerRoom?.status === "playing") {
     const shared = multiplayerRoom.roundState.round;
     const early = shared && multiplayerSignal?.roundId !== shared.id;
-    if (shared && (!early || allowFalseStart)) void sendMultiplayerAction(early);
+    // The other games are played with a word, a line, a bottle or a sign.
+    if (shared && (early ? allowFalseStart : (shared.gameMode ?? multiplayerRoom.mode) === "original-quick-draw")) void sendMultiplayerAction(early);
     return;
   }
   if (round.phase === "menu" || round.phase === "result") mode === "showdown-series" ? startSeriesRound() : beginRound();
@@ -1505,7 +1509,7 @@ function activeKind(): ActiveKind {
     const active = shared.gameMode ?? room!.mode;
     const mine = room!.hostId === multiplayerUserId ? shared.hostAction : shared.guestAction;
     if (mine) return undefined;
-    return active === "original-quick-draw" ? "draw" : active === "word-duel" ? "word" : active === "trail-trace" ? (Date.now() >= Date.parse(shared.startAt) ? "trail" : undefined) : active === "bottle-shot" ? "bottle" : active === "rock-paper-scissors" ? "rps" : undefined;
+    return active === "original-quick-draw" ? "draw" : active === "word-duel" ? "word" : active === "trail-trace" ? (multiplayerSignal?.roundId === shared.id ? "trail" : undefined) : active === "bottle-shot" ? "bottle" : active === "rock-paper-scissors" ? "rps" : undefined;
   }
   if (seriesPresentation) return undefined;
   if ((round.mode === "original-quick-draw" || round.mode === "ghost-challenge") && (round.phase === "waiting" || round.phase === "draw")) return "draw";
@@ -1606,18 +1610,31 @@ onPadFrame((state, dt) => {
 });
 void padState;
 
+// A click with the mouse leaves the focus on its button. Nobody has chosen that one for the space bar.
+document.addEventListener("click", event => {
+  const button = document.activeElement;
+  if (event.detail && button instanceof HTMLButtonElement && root.contains(button) && button.contains(event.target as Node)) clicked = button;
+}, true);
+document.addEventListener("focusin", event => { if (event.target !== clicked) clicked = undefined; });
 document.addEventListener("keydown", event => {
-  if (page !== "game" || mode === "arena-skirmish" || event.repeat) return;
+  if (page === "game" && mode === "arena-skirmish") return;
+  // The focus stays on buttons like MUTE, and a held Enter would press them again and again.
+  if (event.repeat && event.key === "Enter" && document.activeElement instanceof HTMLButtonElement && root.contains(document.activeElement)) event.preventDefault();
+  if (event.code === "Space") { if (!event.repeat) swallowSpaceUp = false; else if (swallowSpaceUp) event.preventDefault(); }
+  if (page !== "game" || event.repeat) return;
   const typing = document.activeElement?.tagName === "INPUT";
   if (event.code === "Escape") { if (typing) (document.activeElement as HTMLElement).blur(); else goBack(); return; }
   if (typing) return;
   const kind = activeKind();
   if (kind === "rps" && /^(Digit|Numpad)[123]$/.test(event.code)) { const choice = (["rock", "paper", "scissors"] as RpsChoice[])[Number(event.code.slice(-1)) - 1]!; root.querySelector<HTMLButtonElement>(`[data-rps-choice="${choice}"]`)?.click(); return; }
   if (event.code !== "Space") return;
-  if (kind !== "draw" && document.activeElement instanceof HTMLButtonElement && root.contains(document.activeElement) && document.activeElement.id !== "shot-button") return;
-  // Buttons already react to Space; only intercept when no control is focused or during a live draw.
+  const focused = document.activeElement;
+  // Beside the game, such as the settings and SAVE CLIP: they react to Space themselves.
+  if (kind !== "draw" && focused?.matches("button, select, textarea") && !root.contains(focused)) return;
   event.preventDefault();
   swallowSpaceUp = true;
+  // Space presses the focused button now, not on release: a redraw may come in between. In a draw it is the trigger.
+  if (kind !== "draw" && focused instanceof HTMLButtonElement && focused !== clicked && focused.id !== "shot-button") { focused.click(); return; }
   takeAction(kind === "draw" && multiplayerRoom?.status !== "playing");
 });
 let swallowSpaceUp = false;
